@@ -1,0 +1,3 @@
+pyyaml>=6
+playwright>=1.40
+# also needs poppler (pdftotext, pdfinfo): macOS `brew install poppler`, Debian/Ubuntu `apt install poppler-utils`

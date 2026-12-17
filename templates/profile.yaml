@@ -1,0 +1,103 @@
+# Search rules for the job-hunt plugin. /job-hunt:setup fills this with you; edit any time.
+# A fuller real-world example: examples/profile-kuwait-gulf.yaml in the plugin.
+
+candidate:
+  base_city: Dubai               # CHANGE
+  country: United Arab Emirates  # CHANGE
+  timezone: Asia/Dubai           # CHANGE
+
+caps:                            # be conservative: platforms restrict accounts that apply too fast
+  per_day_total: 15
+  per_day_target: 10
+  per_platform_per_day:
+    linkedin: 10
+    indeed: 4
+    bayt: 8
+    gulftalent: 6
+    naukrigulf: 6
+    direct: 8                    # employer career pages, Greenhouse, Lever, Ashby, Workable
+    remote_board: 8
+  per_company_days: 60
+  per_company_max: 2
+  pause_between_applications_sec: [45, 120]
+
+thresholds:
+  shortlist_fit: 65              # auto-queue at or above
+  maybe_fit: 55
+  min_ats_after: 60
+  max_posting_age_days: 3
+
+salary_floor:                    # compared only when a post states salary in the same currency
+  onsite: {currency: AED, monthly: 15000}   # CHANGE
+  remote: {currency: USD, monthly: 4000}    # CHANGE
+
+locations:
+  onsite_hybrid_allowed: [Dubai, Abu Dhabi, United Arab Emirates]   # CHANGE: places you accept onsite/hybrid
+  remote_allowed_markers:        # a remote job passes if its LOCATION field has one of these
+    - worldwide
+    - anywhere
+    - global
+    - emea
+    - mena
+    - middle east
+    - united arab emirates
+    - uae
+  remote_description_markers:    # used only when the location field is just "Remote"
+    - work from anywhere
+    - anywhere in the world
+    - remote worldwide
+    - hiring globally
+    - emea
+    - mena
+  remote_blocking_markers:
+    - us only
+    - usa only
+    - united states only
+    - must be located in the us
+    - must reside in the us
+    - us citizens
+    - security clearance
+    - canada only
+    - uk only
+    - eu only
+    - india only
+
+hard_reject_phrases:             # rejected if found in title/description (lowercase)
+  - "nationality: emirati"      # e.g. nationality-restricted posts; adapt to your country
+  - uae nationals only
+  - emiratis only
+
+title_exclude: [intern, internship, trainee, driver, cashier, receptionist, technician, call center, data entry]
+
+blacklist_companies: []
+
+# Role families in priority order (1 = highest). variant = a variant name in facts.yaml.
+# queries = keywords searched with each platform's "past 24 hours" filter.
+role_families:
+  - key: product
+    priority: 1
+    variant: PM
+    label: Product Management
+    queries: ["product manager", "product owner", "AI product manager"]
+
+remote_families: [product]       # families also searched as remote roles
+
+platforms:
+  linkedin:
+    enabled: true
+    onsite_search: "https://www.linkedin.com/jobs/search/?keywords={q}&location={location}&f_TPR=r86400&sortBy=DD"
+    remote_search: "https://www.linkedin.com/jobs/search/?keywords={q}&location=Worldwide&f_WT=2&f_TPR=r86400&sortBy=DD"
+  indeed:
+    enabled: true
+    onsite_search: "https://ae.indeed.com/jobs?q={q}&l={location}&fromage=1&sort=date"   # country subdomain: ae, kw, sa, qa, uk, ...
+  bayt:
+    enabled: true                # Gulf/MENA
+    all_24h: "https://www.bayt.com/en/uae/jobs/?filters%5Bjb_last_modification_date_interval%5D%5B%5D=3"
+  gulftalent:
+    enabled: false
+    all: "https://www.gulftalent.com/uae/jobs"
+  naukrigulf:
+    enabled: false
+    all: "https://www.naukrigulf.com/jobs-in-uae"
+  remote_boards:
+    enabled: true                # public APIs, no login: Remotive, RemoteOK, Himalayas, We Work Remotely

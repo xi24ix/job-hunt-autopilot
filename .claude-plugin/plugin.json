@@ -1,0 +1,10 @@
+{
+  "name": "job-hunt",
+  "version": "0.1.0",
+  "description": "Job-hunt autopilot: finds jobs from the last 24 hours, scores fit, tailors a truthful ATS-friendly resume per job, and applies in your own Chrome after you approve. Includes a guided setup checklist and a local dashboard.",
+  "author": { "name": "xi24ix", "url": "https://github.com/xi24ix" },
+  "homepage": "https://github.com/xi24ix/job-hunt-autopilot",
+  "repository": "https://github.com/xi24ix/job-hunt-autopilot",
+  "license": "MIT",
+  "keywords": ["jobs", "job-search", "resume", "ats", "linkedin", "career", "automation"]
+}

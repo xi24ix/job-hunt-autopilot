@@ -1,0 +1,14 @@
+{
+  "name": "job-hunt-autopilot",
+  "owner": {
+    "name": "xi24ix"
+  },
+  "description": "Job Hunt Autopilot: a Claude Code plugin that finds, tailors and applies to jobs from your own Chrome.",
+  "plugins": [
+    {
+      "name": "job-hunt",
+      "source": "./",
+      "description": "Find, tailor and apply to jobs with a truthful, ATS-checked resume per job, from your own Chrome."
+    }
+  ]
+}

@@ -1,0 +1,95 @@
+# Answer bank for application forms.
+# Rule: the applying agent uses ONLY these answers and facts.yaml.
+# A value of ASK means: not known yet. A required question that needs it sends the job to "Needs you".
+# New questions get added under `learned:` after you confirm them on the dashboard.
+
+identity:
+  first_name: ASK
+  middle_name: ""
+  last_name: ASK
+  full_name: ASK
+  email: ASK
+  phone: ASK
+  phone_country_code: ASK
+  phone_local: ASK
+  city: ASK
+  country: ASK
+  linkedin: ASK
+  website: ""
+  portfolio: ""
+  github: ""
+  nationality: ASK
+  date_of_birth: ASK
+  gender: ASK                     # only filled when the form requires it
+  marital_status: ASK
+  driving_license: ASK            # yes / no, and country
+
+work_authorization:
+  # One entry per country you might be asked about. Separate the three kinds of question:
+  # authorized to work? / need sponsorship? / citizen?
+  home_country_authorized: ASK     # e.g. "Yes"
+  home_country_visa: ASK           # e.g. "Residence visa, transferable"
+  home_country_needs_sponsorship: ASK
+  us_authorized: ASK
+  us_needs_sponsorship: ASK
+  uk_authorized: ASK
+  eu_authorized: ASK
+  willing_to_relocate: ASK
+  remote_from_home_country: ASK
+
+availability:
+  notice_period: ASK              # e.g. "Immediate" or "30 days"
+  earliest_start: ASK
+  employment_types: [Full-time, Contract]
+  willing_to_travel: ASK
+
+compensation:
+  # Floors are in profile.yaml. These are what forms get when they ask.
+  expected_onsite_monthly: ASK      # amount + currency, e.g. "18,000 AED"
+  expected_remote_monthly: ASK      # e.g. "5,000 USD"
+  current_salary: "Prefer not to say"
+  negotiable: "Yes"
+
+education:
+  highest_level: ASK               # must match facts.yaml
+  field: ASK
+  institution: ASK
+  graduation_year: ASK
+  has_bachelors: ASK
+  has_masters: ASK
+
+experience:
+  # Derive from the dates in facts.yaml. Be conservative: never round up.
+  total_years: ASK
+  current_title: ASK
+  current_employer: ASK
+  people_managed_max: ASK
+  years_by_skill:                  # used for "How many years of experience with X?"
+    example_skill: 0
+  unknown_skill_rule: >
+    If the skill is not listed and not in content.py, answer 0 when the field is numeric and optional;
+    if required and the skill clearly maps to a listed one, use that; otherwise send the job to Needs you.
+
+certifications:
+  # Only what is in facts.yaml. List common ones you DON'T have as "No" so forms get a clear answer.
+  pmp: ASK
+  other: ""
+
+languages:
+  english: ASK                     # e.g. Native / Fluent / Professional
+
+eeo_and_demographics:
+  rule: "Always choose 'Prefer not to say' / 'Decline to self-identify' when that option exists."
+
+consent:
+  privacy_policy_ack: "Yes"        # standard 'I have read the privacy notice' boxes
+  data_retention_ack: "Yes"
+  attestations: never_auto          # 'I certify all information is true' type boxes: tick only after every answer is from this file
+  marketing_emails: "No"
+
+cover_letter:
+  policy: >
+    Write one only when the form requires it, or the field is optional and fit >= 80.
+    150-220 words, facts from facts.yaml only, no clichés, no invented enthusiasm about the company.
+
+learned: {}                        # question text -> confirmed answer, filled over time

@@ -1,0 +1,196 @@
+# Example profile: candidate based in Kuwait, onsite/hybrid in Kuwait, remote worldwide.
+# Copy to your data folder as profile.yaml and edit. Role families point at variants in facts.yaml.
+
+candidate:
+  base_city: Kuwait City
+  country: Kuwait
+  timezone: Asia/Kuwait          # UTC+3
+
+caps:
+  per_day_total: 20              # hard stop
+  per_day_target: 15
+  per_platform_per_day:
+    linkedin: 12
+    bayt: 8
+    gulftalent: 6
+    naukrigulf: 6
+    indeed: 4
+    direct: 8                    # employer career pages / Greenhouse / Lever / Ashby
+    remote_board: 8
+  per_company_days: 60
+  per_company_max: 2
+  pause_between_applications_sec: [45, 120]
+
+thresholds:
+  shortlist_fit: 65              # apply at or above this
+  maybe_fit: 55                  # below shortlist: keep as "maybe", never auto-apply
+  min_ats_after: 60              # tailored resume must score at least this
+  max_posting_age_days: 3
+
+salary_floor:                    # compared only when a post states salary in the same currency
+  onsite: {currency: KWD, monthly: 800}
+  remote: {currency: USD, monthly: 2000}
+
+locations:
+  onsite_hybrid_allowed: [Kuwait]
+  remote_allowed_markers:        # remote job passes if its LOCATION field has one of these
+    - worldwide
+    - anywhere
+    - global
+    - emea
+    - mena
+    - middle east
+    - gcc
+    - gulf
+    - kuwait
+    - asia
+    - utc+3
+    - gmt+3
+  remote_description_markers:    # used only when the location field is empty/vague ("Remote")
+    - work from anywhere
+    - anywhere in the world
+    - remote worldwide
+    - worldwide remote
+    - fully remote worldwide
+    - open to candidates worldwide
+    - hire globally
+    - hiring globally
+    - emea
+    - mena
+    - middle east
+    - gcc
+    - utc+3
+    - gmt+3
+  remote_blocking_markers:       # remote job fails if any appears
+    - us only
+    - usa only
+    - u.s. only
+    - united states only
+    - must be located in the us
+    - must reside in the us
+    - must be based in the us
+    - us citizens
+    - security clearance
+    - canada only
+    - uk only
+    - eu only
+    - must be based in europe
+    - latam only
+    - india only
+
+hard_reject_phrases:             # Kuwait posts often restrict by nationality
+  - "nationality: kuwaiti"     # Bayt's nationality field (discovery writes it as 'Nationality: ...')
+  - "nationality: kuwait"
+  - kuwaiti nationals only
+  - kuwaitis only
+  - kuwaiti only
+  - for kuwaiti nationals
+  - only kuwaiti
+  - kuwaiti candidates only
+  - kuwaitization
+  - saudi nationals only
+  - uae nationals only
+  - female only
+
+title_exclude:                   # case-insensitive substrings
+  - intern
+  - internship
+  - trainee
+  - teacher
+  - tutor
+  - driver
+  - nurse
+  - doctor
+  - pharmacist
+  - accountant
+  - auditor
+  - cashier
+  - receptionist
+  - salesman
+  - sales executive
+  - telesales
+  - call center
+  - technician
+  - electrician
+  - civil engineer
+  - mechanical engineer
+  - chef
+  - waiter
+  - security guard
+  - storekeeper
+  - data entry
+
+blacklist_companies: []          # add names here, or click "Never this company" on the dashboard
+
+# Role families, in priority order. "variant" = a variant name in facts.yaml.
+# "queries" = keywords searched with each platform's past-24-hours filter.
+role_families:
+  - key: ai_transformation
+    priority: 1
+    variant: AIT
+    label: AI Transformation & Strategy
+    queries: ["AI consultant", "AI transformation", "AI strategy", "digital transformation", "head of AI", "AI lead", "innovation manager"]
+  - key: ai_engineering
+    priority: 1
+    variant: AI
+    label: AI Engineering & AI Products
+    queries: ["AI engineer", "generative AI", "LLM", "AI developer", "AI solutions", "AI product manager", "conversational AI", "full stack developer"]
+  - key: product
+    priority: 2
+    variant: PM
+    label: Product Management
+    queries: ["product manager", "product owner", "digital product"]
+  - key: project
+    priority: 2
+    variant: PJM
+    label: Project & Delivery Management
+    queries: ["project manager", "IT project manager", "delivery manager", "program manager"]
+  - key: business_development
+    priority: 3
+    variant: BD
+    label: Business Development
+    queries: ["business development manager", "partnerships manager", "presales", "solutions consultant"]
+  - key: it
+    priority: 3
+    variant: IT
+    label: IT Management & Systems
+    queries: ["IT manager", "IT consultant", "IT solutions", "systems implementation"]
+  - key: digital_marketing
+    priority: 4
+    variant: DM
+    label: Digital Marketing
+    queries: ["digital marketing manager", "marketing manager", "growth manager"]
+  - key: design
+    priority: 4
+    variant: UIUX
+    label: UI/UX & Graphic Design
+    queries: ["UI UX designer", "product designer", "graphic designer"]
+
+# Which families to search for remote roles (remote is global competition: stay focused)
+remote_families: [ai_transformation, ai_engineering, product, design]
+
+platforms:
+  linkedin:
+    enabled: true
+    kuwait_search: "https://www.linkedin.com/jobs/search/?keywords={q}&location=Kuwait&f_TPR=r86400&sortBy=DD"
+    remote_search: "https://www.linkedin.com/jobs/search/?keywords={q}&location=Worldwide&f_WT=2&f_TPR=r86400&sortBy=DD"
+  # Kuwait volume on the regional boards is small, and titles are inconsistent,
+  # so scan ALL Kuwait jobs from the last 24 hours and triage by title + snippet (no keyword).
+  bayt:
+    enabled: true
+    kuwait_all_24h: "https://www.bayt.com/en/kuwait/jobs/?filters%5Bjb_last_modification_date_interval%5D%5B%5D=3"   # verified 2026-12-18 ("Past 24 hours" = 3)
+    kuwait_search: "https://www.bayt.com/en/kuwait/jobs/{q_slug}-jobs/?filters%5Bjb_last_modification_date_interval%5D%5B%5D=3"
+  gulftalent:
+    enabled: true
+    kuwait_all: "https://www.gulftalent.com/kuwait/jobs"   # no date filter; results table has a Date column, keep today/yesterday
+    kuwait_search: "https://www.gulftalent.com/kuwait/jobs/title/{q_slug}"
+  naukrigulf:
+    enabled: true
+    kuwait_all: "https://www.naukrigulf.com/jobs-in-kuwait"   # sort by Date; may redirect to Arabic (arabic.naukrigulf.com): switch to English or read Arabic
+    kuwait_search: "https://www.naukrigulf.com/{q_slug}-jobs-in-kuwait"
+  indeed:
+    enabled: true
+    kuwait_search: "https://kw.indeed.com/jobs?q={q}&fromage=1&sort=date"
+  remote_boards:
+    enabled: true              # public APIs, fetched by collect_remote.py, no login
+# URLs marked here are starting points; the skill's platform guides say how to verify the date filter on each site.

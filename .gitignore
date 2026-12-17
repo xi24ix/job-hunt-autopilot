@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.DS_Store
+# Personal data never belongs in this repo. Keep it in your data folder (default ~/JobHunt).
+facts.yaml
+!templates/facts.yaml
+profile.yaml
+!templates/profile.yaml
+answers.yaml
+!templates/answers.yaml
+*.db
+out/
+resumes/
+data/
+*.pdf

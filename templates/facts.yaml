@@ -1,0 +1,106 @@
+# Resume facts: the ONLY source for every resume and form answer the plugin produces.
+# Everything here must be true and defensible in an interview. The truth check rejects any
+# resume line, number, skill, degree or certification that is not in this file.
+#
+# /job-hunt:setup fills this from your existing resume PDFs; review it before you rely on it.
+# This sample is fictional ("Sample Candidate"); replace all of it.
+schema: 1
+
+person:
+  name: Sample Candidate
+  contact:                       # shown in this order; url is optional
+    - text: Dubai, UAE
+    - text: "+971 50 000 0000"
+      url: "tel:+971500000000"
+    - text: sample.candidate@example.com
+      url: "mailto:sample.candidate@example.com"
+    - text: linkedin.com/in/sample-candidate
+      url: https://www.linkedin.com/in/sample-candidate
+  contact_split: 3               # items per line in the header
+  photo: null                    # e.g. photo.png in your data folder; only used by variants with show.photo
+
+jobs:                            # most recent first
+  - id: northwind
+    title: Senior Product Manager
+    company: Northwind Digital
+    location: Dubai, UAE
+    start: Mar 2021
+    end: Present
+    groups:                      # optional sub-headings (projects/products) inside a job
+      - id: wallet
+        head: "Northwind Wallet: mobile payments app (2022 to Present)"
+        url: wallet.example.com
+        bullets:
+          launch: "Launched a mobile wallet in the UAE and Saudi Arabia, reaching 120,000 active users in the first year."
+          roadmap: "Owned the roadmap and backlog for a cross-functional team of 9 engineers and 2 designers."
+          kyc: "Cut onboarding drop-off 18% by redesigning identity verification with the compliance team."
+      - id: ai
+        head: "Customer Support AI (2023 to 2024)"
+        bullets:
+          bot: "Introduced an LLM support assistant that resolved 35% of chats without an agent."
+          eval: "Set up weekly quality reviews and a red-team checklist before each model update."
+    bullets:
+      stakeholders: "Present quarterly product reviews to the executive team and two banking partners."
+  - id: contoso
+    title: Product Owner
+    company: Contoso Retail
+    location: Abu Dhabi, UAE
+    start: Jun 2017
+    end: Feb 2021
+    bullets:
+      ecommerce: "Ran the e-commerce checkout squad in Scrum, shipping every two weeks."
+      conversion: "Raised checkout conversion 11% through A/B tests on payment and delivery options."
+      vendors: "Managed two external development vendors and a 400,000 USD annual budget."
+
+education:
+  - degree: Bachelor of Science in Computer Science
+    school: Sample University
+    start: "2011"
+    end: "2015"
+    note: null
+
+certifications:
+  - Professional Scrum Product Owner I (PSPO I), Scrum.org, 2020
+
+publications: []
+
+languages: English (fluent), Arabic (professional)
+
+skills:                          # groups of skill items; tailoring may only use these items
+  product:
+    name: Product Management
+    items: [Product strategy, Roadmap, Backlog prioritization, User stories, A/B testing, KPIs, Go-to-market, Stakeholder management]
+  delivery:
+    name: Delivery
+    items: [Agile, Scrum, Vendor management, Budget control, UAT]
+  tech:
+    name: Technology
+    items: [Mobile payments, APIs, LLMs, SQL, Jira, Figma, Amplitude]
+
+avoid_claims: []                 # terms you must never claim, e.g. [PMP, "Google Cloud"]
+claim_rules: []                  # e.g. [{when: "Pilot X", forbid: "%", unless: "project|target", message: "Pilot X numbers are projections"}]
+
+# Base resumes. Each is a "spec" (see skills/job-hunt/references/tailoring.md).
+# Tailoring per job starts from one of these.
+variants:
+  PM:
+    file: Sample-Candidate-PM
+    title: Senior Product Manager
+    sub: Fintech | Mobile Payments | AI Features
+    summary: >-
+      Senior product manager with 8 years in UAE fintech and retail. Launched a mobile wallet that reached
+      120,000 active users in its first year and introduced an LLM support assistant that resolved 35% of chats
+      without an agent. Works in Scrum with engineering, design, compliance and banking partners.
+    core: Product strategy, Roadmap, Backlog prioritization, A/B testing, KPIs, Agile, Scrum, Stakeholder management, Mobile payments, LLMs
+    jobs:
+      - job: northwind
+        groups:
+          - head: northwind.wallet
+            bullets: [northwind.wallet.launch, northwind.wallet.roadmap, northwind.wallet.kyc]
+          - head: northwind.ai
+            bullets: [northwind.ai.bot, northwind.ai.eval]
+        bullets: [northwind.stakeholders]
+      - job: contoso
+        bullets: [contoso.conversion, contoso.ecommerce, contoso.vendors]
+    skill_groups: [product, delivery, tech]
+    show: {publications: false}
