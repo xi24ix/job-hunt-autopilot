@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.1 (2026-12-18)
+- Plugin page: organized description with bullet points, a proper display name, and developer contact links.
+
 ## 0.2.0 (2026-12-18)
 **Dashboard.** Rebuilt in a "financial press" design (light and dark, phone to desktop): Apply now first with a
 "Start apply session" hand-off, keyboard triage (J/K/A/S/U/O), a job drawer with the resume PDF, live updates that

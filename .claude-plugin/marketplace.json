@@ -10,7 +10,7 @@
   {
    "name": "job-hunt",
    "source": "./",
-   "description": "Your job hunt on autopilot, without the spam. Finds fresh jobs (last 24 hours) on LinkedIn, Indeed, Bayt, GulfTalent, Naukri Gulf, remote boards and 9 country packs, screens out scams, ghost jobs and roles you aren't eligible for, scores each match against your real experience, and writes a truthful resume tailored to it. Resume Studio turns your old resume, LinkedIn and portfolio into an improved resume and role or job-tailored versions in 8 ATS-readable designs, using your own Claude subscription. Applies from your own Chrome only after you approve, with receipts, platform-safety limits and a growing answer bank. After you apply: an interview pipeline you move by hand, follow-up drafts, warm-path outreach drafts, and Prepare for interview: a sourced company brief (size, latest news, website and social links) plus likely questions with suggested answers from your own experience, and mock-interview practice in chat. Everything stays on a live local dashboard with settings, insights and Markdown/JSON export.",
+   "description": "Find fresh jobs, send a truthful resume tailored to each one, and walk into interviews prepared. Nothing is submitted until you approve it.\n\n**Find the right jobs**\n- Searches the last 24 hours on LinkedIn, Indeed, Bayt, GulfTalent, Naukri Gulf and remote boards\n- Screens out scams, ghost jobs, duplicates and roles you aren't eligible for\n- Scores every job against your real experience\n- Includes 9 country packs, from the UK to Singapore\n\n**Resume Studio**\n- Turns your old resume, LinkedIn and portfolio into an improved resume\n- Makes versions for each role you target and each job you apply to\n- 8 ATS-readable designs, with a requirement-coverage check\n- Never invents experience: every claim comes from your own facts\n\n**Apply safely**\n- Applies in your own Chrome, only to jobs you approved\n- Daily limits, and an automatic pause at any CAPTCHA or warning\n- Keeps a receipt of every application and learns your form answers\n\n**Win the interview**\n- Interview pipeline you move by hand, no email connection needed\n- Company brief with size, latest news, website and social links\n- Likely questions with suggested answers, plus mock interviews in chat\n- Follow-up and outreach drafts that you send yourself\n\n**Yours to keep**\n- Live dashboard on your own computer\n- Uses your own Claude subscription\n- Exports to Markdown and JSON\n\nStart with `/job-hunt:setup`.\n\nBy Hossein J Zobeidi · [zobeidi.com](https://zobeidi.com) · [GitHub](https://github.com/xi24ix) · hossein@zobeidi.com",
    "author": {
     "name": "Hossein J Zobeidi",
     "email": "hossein@zobeidi.com",
@@ -38,7 +38,8 @@
     "gulf-jobs",
     "remote-jobs"
    ],
-   "version": "0.2.0"
+   "version": "0.2.1",
+   "displayName": "Job Hunt Autopilot"
   }
  ]
 }

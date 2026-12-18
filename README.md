@@ -8,7 +8,7 @@
 A Claude Code plugin that finds fresh jobs, writes a truthful resume for each good match, applies from your own
 Chrome after you approve, and gets you ready for the interview.
 
-[![Version](https://img.shields.io/badge/version-0.2.0-1f3a5f)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.2.1-1f3a5f)](CHANGELOG.md)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-d97757)](https://docs.claude.com/en/docs/claude-code/plugins)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2e7d5b)](LICENSE)
 [![Tests](https://img.shields.io/badge/tests-178%20passing-2e7d5b)](tests)
