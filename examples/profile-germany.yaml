@@ -1,0 +1,126 @@
+# Country pack: Germany (English-speaking roles). Fictional example profile: copy it to your data folder as profile.yaml and edit
+# the lines marked CHANGE. Board notes and application norms: skills/job-hunt/references/regions.md.
+# Search URLs are starting points: {q} = query, {q_slug} = query-with-dashes, {location} = candidate.base_city.
+# Platform comments saying "unverified" need a check of the site's date filter on the first run (discovery.md).
+
+candidate:
+  base_city: Berlin              # CHANGE
+  country: Germany               # CHANGE
+  timezone: Europe/Berlin
+  # nationality: ASK             # optional; e.g. "Indian". Used by the nationalization filter (GCC "nationals only" posts)
+
+caps:                            # be conservative: platforms restrict accounts that apply too fast
+  per_day_total: 15
+  per_day_target: 10
+  per_platform_per_day:
+    linkedin: 8
+    indeed: 4
+    stepstone: 5
+    arbeitnow: 5
+    direct: 8
+    remote_board: 6
+  per_company_days: 60
+  per_company_max: 2
+  pause_between_applications_sec: [45, 120]
+# safety: trust ramp and platform health use the defaults (see templates/profile.yaml to change them)
+
+thresholds:
+  shortlist_fit: 65              # queue for applying at or above
+  maybe_fit: 55
+  min_ats_after: 60              # share of the job's stated requirements the tailored resume must cover
+  max_posting_age_days: 3
+
+salary_floor:                    # per month, compared when a post states salary (salary_check also converts roughly)
+  onsite: {currency: EUR, monthly: 4500}   # CHANGE (gross, ~54,000 a year)
+  remote: {currency: EUR, monthly: 4500}   # CHANGE (remote roles hiring in Germany/EU)
+
+salary_benchmarks:               # ILLUSTRATIVE placeholders, not data: replace with a published salary guide you trust
+  illustrative: true
+  source: "illustrative placeholder (Germany (English-speaking roles), Dec 2026): replace with a salary guide"
+  default: {currency: EUR, low: 4200, median: 5300, high: 6800}     # per month
+  families:
+    product: {currency: EUR, low: 5000, median: 6200, high: 7800}
+
+locations:
+  onsite_hybrid_allowed: [Berlin, Germany]   # CHANGE: places you accept onsite/hybrid
+  remote_allowed_markers:        # a remote job passes if its LOCATION field has one of these (lowercase)
+    - germany
+    - deutschland
+    - europe
+    - eu
+    - emea
+    - dach
+    - worldwide
+    - anywhere
+    - cet
+    - cest
+  remote_description_markers:    # used only when the location field is just "Remote"
+    - work from anywhere
+    - remote worldwide
+    - remote in europe
+    - remote within the eu
+    - emea
+    - hiring globally
+  remote_blocking_markers:       # a remote job fails if any of these appears
+    - us only
+    - usa only
+    - united states only
+    - must be located in the us
+    - uk only
+    - india only
+    - latam only
+
+hard_reject_phrases:             # German-language roles; remove these lines if you speak German at C1 or above
+  - fließend deutsch
+  - fliessend deutsch
+  - verhandlungssicheres deutsch
+  - verhandlungssichere deutschkenntnisse
+  - sehr gute deutschkenntnisse
+  - deutsch auf muttersprachniveau
+  - fluent german
+  - german (c1)
+  - german c1
+  - german c2
+  - native german
+  - business fluent german
+
+title_exclude: [intern, internship, trainee, driver, cashier, receptionist, call center, data entry]
+
+blacklist_companies: []
+
+# Role families in priority order (1 = highest). variant = a variant name in facts.yaml.
+role_families:
+  - key: product
+    priority: 1
+    variant: PM
+    label: Product Management
+    queries: ["product manager", "product owner", "digital product manager"]
+  - key: project
+    priority: 2
+    variant: PM                  # make a project-manager variant in Resume Studio (Role) and put its name here
+    label: Project & Delivery Management
+    queries: ["project manager", "delivery manager", "program manager"]
+
+remote_families: [product]       # families also searched as remote roles (remote is global competition: stay focused)
+
+platform_order: [linkedin, indeed, stepstone, arbeitnow, englishjobs, remote_boards]
+
+platforms:
+  linkedin:
+    enabled: true
+    onsite_search: "https://www.linkedin.com/jobs/search/?keywords={q}&location={location}&f_TPR=r86400&sortBy=DD"
+    remote_search: "https://www.linkedin.com/jobs/search/?keywords={q}&location=Germany&f_WT=2&f_TPR=r86400&sortBy=DD"
+  indeed:
+    enabled: true
+    onsite_search: "https://de.indeed.com/jobs?q={q}%20english&l={location}&fromage=1&sort=date"
+  stepstone:
+    enabled: true   # date parameter unverified: confirm "Last 24 hours" on first run
+    search: "https://www.stepstone.de/jobs/{q_slug}/in-{location}?datePosted=1"
+  arbeitnow:
+    enabled: true   # English-language and visa-sponsorship filters on the site; sort by newest
+    search: "https://www.arbeitnow.com/?search={q}&tags=english"
+  englishjobs:
+    enabled: false   # aggregator of English-language jobs; check dates on the cards
+    search: "https://englishjobs.de/in/{location}?q={q}"
+  remote_boards:
+    enabled: true               # public APIs, no login: Remotive, RemoteOK, Himalayas, We Work Remotely

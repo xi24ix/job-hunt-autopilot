@@ -1,0 +1,116 @@
+# Country pack: India. Fictional example profile: copy it to your data folder as profile.yaml and edit
+# the lines marked CHANGE. Board notes and application norms: skills/job-hunt/references/regions.md.
+# Search URLs are starting points: {q} = query, {q_slug} = query-with-dashes, {location} = candidate.base_city.
+# Platform comments saying "unverified" need a check of the site's date filter on the first run (discovery.md).
+
+candidate:
+  base_city: Bengaluru           # CHANGE
+  country: India                 # CHANGE
+  timezone: Asia/Kolkata
+  # nationality: ASK             # optional; e.g. "Indian". Used by the nationalization filter (GCC "nationals only" posts)
+
+caps:                            # be conservative: platforms restrict accounts that apply too fast
+  per_day_total: 15
+  per_day_target: 10
+  per_platform_per_day:
+    linkedin: 8
+    naukri: 6
+    indeed: 4
+    foundit: 4
+    direct: 8
+    remote_board: 6
+  per_company_days: 60
+  per_company_max: 2
+  pause_between_applications_sec: [45, 120]
+# safety: trust ramp and platform health use the defaults (see templates/profile.yaml to change them)
+
+thresholds:
+  shortlist_fit: 65              # queue for applying at or above
+  maybe_fit: 55
+  min_ats_after: 60              # share of the job's stated requirements the tailored resume must cover
+  max_posting_age_days: 3
+
+salary_floor:                    # per month, compared when a post states salary (salary_check also converts roughly)
+  onsite: {currency: INR, monthly: 150000}   # CHANGE (18 LPA)
+  remote: {currency: USD, monthly: 3000}   # CHANGE (remote roles paid in USD)
+
+salary_benchmarks:               # ILLUSTRATIVE placeholders, not data: replace with a published salary guide you trust
+  illustrative: true
+  source: "illustrative placeholder (India, Dec 2026): replace with a salary guide"
+  default: {currency: INR, low: 120000, median: 200000, high: 320000}     # per month
+  families:
+    product: {currency: INR, low: 200000, median: 300000, high: 450000}
+
+locations:
+  onsite_hybrid_allowed: [Bengaluru, Bangalore, India]   # CHANGE: places you accept onsite/hybrid
+  remote_allowed_markers:        # a remote job passes if its LOCATION field has one of these (lowercase)
+    - india
+    - apac
+    - asia
+    - worldwide
+    - anywhere
+    - utc+5:30
+    - gmt+5:30
+  remote_description_markers:    # used only when the location field is just "Remote"
+    - work from anywhere
+    - remote worldwide
+    - remote india
+    - remote in india
+    - hiring globally
+    - apac
+  remote_blocking_markers:       # a remote job fails if any of these appears
+    - us only
+    - usa only
+    - united states only
+    - must be located in the us
+    - us citizens
+    - uk only
+    - eu only
+    - canada only
+    - latam only
+
+hard_reject_phrases:             # bonds and deposits are common traps; adapt as you like
+  - bond period
+  - service agreement of
+  - security deposit
+
+title_exclude: [intern, internship, trainee, driver, cashier, receptionist, call center, data entry]
+
+blacklist_companies: []
+
+# Role families in priority order (1 = highest). variant = a variant name in facts.yaml.
+role_families:
+  - key: product
+    priority: 1
+    variant: PM
+    label: Product Management
+    queries: ["product manager", "product owner", "digital product manager"]
+  - key: project
+    priority: 2
+    variant: PM                  # make a project-manager variant in Resume Studio (Role) and put its name here
+    label: Project & Delivery Management
+    queries: ["project manager", "delivery manager", "program manager"]
+
+remote_families: [product]       # families also searched as remote roles (remote is global competition: stay focused)
+
+platform_order: [linkedin, naukri, indeed, foundit, instahyre, remote_boards]
+
+platforms:
+  linkedin:
+    enabled: true
+    onsite_search: "https://www.linkedin.com/jobs/search/?keywords={q}&location={location}&f_TPR=r86400&sortBy=DD"
+    remote_search: "https://www.linkedin.com/jobs/search/?keywords={q}&location=India&f_WT=2&f_TPR=r86400&sortBy=DD"
+  naukri:
+    enabled: true   # jobAge=1 = posted in the last day; confirm on first run
+    search: "https://www.naukri.com/{q_slug}-jobs-in-{location}?jobAge=1"
+  indeed:
+    enabled: true
+    onsite_search: "https://in.indeed.com/jobs?q={q}&l={location}&fromage=1&sort=date"
+  foundit:
+    enabled: true   # sort by date and keep "today" cards
+    search: "https://www.foundit.in/srp/results?query={q}&locations={location}"
+  instahyre:
+    enabled: false   # opportunities come from employers to your profile
+    search: "https://www.instahyre.com/search-jobs/?q={q}"
+  remote_boards:
+    enabled: true               # public APIs, no login: Remotive, RemoteOK, Himalayas, We Work Remotely

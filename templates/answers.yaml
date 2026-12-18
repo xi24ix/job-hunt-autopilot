@@ -1,7 +1,8 @@
 # Answer bank for application forms.
 # Rule: the applying agent uses ONLY these answers and facts.yaml.
 # A value of ASK means: not known yet. A required question that needs it sends the job to "Needs you".
-# New questions get added under `learned:` after you confirm them on the dashboard.
+# New form questions are added under `learned:` automatically when you answer them (dashboard or chat), so the
+# bank keeps growing and reworded versions of the same question are answered for you next time.
 
 identity:
   first_name: ASK
@@ -92,4 +93,4 @@ cover_letter:
     Write one only when the form requires it, or the field is optional and fit >= 80.
     150-220 words, facts from facts.yaml only, no clichés, no invented enthusiasm about the company.
 
-learned: {}                        # question text -> confirmed answer, filled over time
+learned: {}                        # question -> your answer; grows as you answer new form questions

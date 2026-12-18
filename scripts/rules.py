@@ -18,7 +18,7 @@ def _has_any(text, phrases):
 
 CURRENCIES = [('KWD', r'kwd|\bkd\b|kuwaiti dinar'), ('AED', r'aed|dirham'), ('QAR', r'qar|qatari'), ('OMR', r'omr|omani'),
               ('SAR', r'\bsar\b|saudi|riyal'), ('BHD', r'bhd|\bbd\b|bahraini'), ('EUR', r'eur|€'), ('GBP', r'gbp|£'), ('INR', r'inr|₹|rupee'),
-              ('USD', r'usd|\$|dollar')]
+              ('AUD', r'\baud\b|(?<![a-z])a\$|au\$'), ('SGD', r'\bsgd\b|(?<![a-z])s\$|sg\$'), ('USD', r'usd|\$|dollar')]
 
 
 def _salary_monthly(text):
@@ -131,7 +131,72 @@ def gate(c, jid, prof=None):
         why.append(f'{g} cap reached ({per.get(g, 0)}/{lim})')
     if (r := hard_filter(j, p, c)):
         why.append(r)
+    import features   # feature checks, e.g. platform health / trust ramp (features/apply_safety.py)
+    why += [r for m in features.modules() if hasattr(m, 'gate_check') for r in (m.gate_check(c, j, p) or [])]
     if why:
         return False, why
     db.set_fields(c, jid, status='applying', status_reason='gate passed')
     return True, []
+
+
+def freshness(posted_at=None, found_at=None, now=None):
+    """(posted_hours, apply_by, basis). Age from posted_at, else found_at. apply_by = posting time + 48 h: about half of
+    a posting's applications arrive in its first two days and recruiters often read early applicants first."""
+    basis = 'posted_at'
+    d = None
+    for v, b in ((posted_at, 'posted_at'), (found_at, 'found_at')):
+        try:
+            d = dt.datetime.fromisoformat(str(v).strip().replace('Z', '+00:00')) if v else None
+        except ValueError:
+            d = None
+        if d:
+            basis = b
+            break
+    if d is None:
+        return None, None, None
+    if d.tzinfo is None:
+        d = d.astimezone()
+    n = now or dt.datetime.now().astimezone()
+    return round(max((n - d).total_seconds() / 3600, 0.0), 1), (d + dt.timedelta(hours=48)).isoformat(timespec='minutes'), basis
+
+
+QUEUE_FRESH_PER_HOUR = 0.25   # rank points lost per hour since posting (6 per day)
+QUEUE_FRESH_CAP_H = 96        # older than 4 days: no further penalty
+
+
+def queue_order(rows, prof=None):
+    """Shared apply-queue order (jh.py queue and the dashboard's /api/queue).
+    Jobs the user approved come first; within each group, highest rank first:
+        rank = fit - 3 * (family priority - 1) - 0.25 * min(hours since posting, 96) - (5 if risk is medium)
+    Adds posted_hours, apply_by (posting + 48 h), age_basis and rank to every row; columns the caller did not select
+    (status, approved_at, posted_at, found_at, family, risk, eligibility) are read from the database."""
+    rows = [dict(r) for r in rows]
+    need = ('status', 'approved_at', 'posted_at', 'found_at', 'fit_score', 'family', 'risk', 'eligibility')
+    missing = [r['id'] for r in rows if any(k not in r for k in need)]
+    if missing:
+        have = {}
+        c = db.connect()
+        try:
+            for i in range(0, len(missing), 500):
+                part = missing[i:i + 500]
+                for x in c.execute(f"SELECT * FROM jobs WHERE id IN ({','.join('?' * len(part))})", part):
+                    have[x['id']] = dict(x)
+        finally:
+            c.close()
+        for r in rows:
+            extra = have.get(r['id'], {})
+            for k in need:
+                r.setdefault(k, extra.get(k))
+    try:
+        p = prof or profile()
+    except Exception:
+        p = {}
+    prio = {f['key']: f.get('priority', 5) for f in p.get('role_families') or []}
+    for r in rows:
+        r['posted_hours'], r['apply_by'], r['age_basis'] = freshness(r.get('posted_at'), r.get('found_at'))
+        r['rank'] = round((r.get('fit_score') or 0) - 3 * (prio.get(r.get('family'), 5) - 1)
+                          - QUEUE_FRESH_PER_HOUR * min(r['posted_hours'] or 0, QUEUE_FRESH_CAP_H)
+                          - (5 if r.get('risk') == 'medium' else 0), 1)
+    approved = lambda r: bool(r.get('approved_at')) or r.get('status') == 'queued'   # noqa: E731
+    return sorted(rows, key=lambda r: (not approved(r), -r['rank'],
+                                       r['posted_hours'] if r['posted_hours'] is not None else 1e9, str(r['id'])))

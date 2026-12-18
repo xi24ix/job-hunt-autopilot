@@ -3,14 +3,24 @@
 Goal: every relevant job posted in the last 24 hours that matches the user's location rules (profile.yaml → `locations`).
 Job titles are inconsistent across employers ("Projects Manager", "Digital Solutions Lead", "Innovation Specialist"),
 so cast wide and let scoring decide. Search URLs live in profile.yaml → `platforms`; `{q}` = query, `{location}` = the user's city/country.
+Search platforms in the order of profile.yaml → `platform_order` when it is set (Settings page), otherwise as listed.
+Boards outside the Gulf (Reed, StepStone, Naukri, SEEK, MyCareersFuture, ...) and their date filters: `regions.md`.
 
 ## General procedure (all browser platforms)
 1. Use the user's Chrome via `mcp__claude-in-chrome__*`. Get a tab with `tabs_context_mcp` (createIfEmpty), one tab only, close it at the end.
-2. Open the search URL. If you see a login wall, CAPTCHA, "unusual activity", or a rate-limit notice: stop this platform, note it for the run summary, go to the next platform.
+2. Before each platform: `JH health <platform>`. If it is `cooling_down`, `paused` or `needs_login`, skip it this run and
+   say so in the run summary (with `until`). Then open the search URL. If you see a login wall, CAPTCHA, "verify it's you",
+   "unusual activity", a warning or a rate-limit notice: stop this platform (never solve or bypass it), record it with
+   `JH health-event <platform> <login_wall|captcha|verification|warning|rate_limit> '<what the page said>'`, note it for the
+   run summary, go to the next platform. A session that works normally: `JH health-event <platform> ok_session` (clears an
+   earlier login wall).
 3. Read the result list with `get_page_text` (cheap) or `read_page`/`javascript_tool` to pull cards: title, company, location, posted time, job URL, native id, easy-apply badge.
 4. **Title triage (no AI call needed for obvious ones):** drop cards whose title is clearly outside every role family (engineering trades, medical, finance/accounting, sales executive, drivers, teachers...). Keep anything plausibly related to AI, digital, IT, product, project/program, transformation, innovation, business development, partnerships, marketing, design, consulting, systems, solutions, data, technology.
 5. For each kept card, open the job page and capture the full description, work mode, salary if shown, and how to apply (`easy_apply`, `quick_apply`, `external` + the external URL, `email`).
 6. Append to a JSON list and `JH add <file>` after each platform. The response tells you how many passed the hard filters.
+   `JH add` also runs the job-quality checks (scam/ghost red flags, eligibility knockouts, cross-board duplicates):
+   high-risk and clearly ineligible jobs are filtered out with the reason; the same job seen on another board becomes a
+   `duplicate` of the first one, whose `sources` list keeps every URL. `JH quality <id>` shows the details.
 7. Pace: one page at a time, ~5–10 s between page loads, max ~60 job pages per platform per run. Stop paging when cards are older than 24 hours.
 
 Job JSON shape for `JH add` (JH = `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/jh.py"`):
@@ -31,7 +41,8 @@ Job JSON shape for `JH add` (JH = `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/jh.py"
 - Job id: from `/jobs/view/{id}` or `currentJobId={id}`. Description: the job details pane ("About the job").
 - Easy Apply badge = `apply_type: easy_apply`; "Apply" with external icon = `external` (capture the target URL from the apply button if possible, else leave apply_url null).
 - Remote location check: the card's location ("Worldwide", "EMEA", "United States") goes into `location` as `Remote: <text>`; the hard filter uses it.
-- If LinkedIn shows "You've reached the Easy Apply limit" or a security check, stop LinkedIn for the day.
+- If LinkedIn shows "You've reached the Easy Apply limit" or a security check, stop LinkedIn for the day and record it
+  (`JH health-event linkedin easy_apply_limit` or `verification`).
 
 ## Bayt (Gulf/MENA, logged in)
 Regional boards have modest daily volume per country, so scan ALL of the country's jobs from the last 24 hours and triage by title.
@@ -59,3 +70,10 @@ Regional boards have modest daily volume per country, so scan ALL of the country
 ## Employer career pages (optional, weekly)
 Employers that post on their own sites (large local groups, banks, telcos, consultancies) and companies on Greenhouse/Lever/Ashby/Workable.
 Add them to `profile.yaml` under `direct_watchlist` (name + careers URL) when the user provides them; check weekly, platform `direct`.
+
+**Check the employer's own careers page when it is cheap** (the company's site is known, or the posting links to it, and one
+page load finds the job): employer sites are the preferred apply route (fewer LinkedIn/Indeed actions) and a job missing
+there is a ghost-job signal. Record what you found:
+- found: `JH careers <id> '<url of the posting on the employer site or its ATS>'` → becomes `apply_url`
+- checked, not listed: `JH careers <id> '<careers page url>' --not-listed` → medium-risk flag `not_on_careers_page`
+Skip it when it would take a search or more than a page or two; never create an account to look.

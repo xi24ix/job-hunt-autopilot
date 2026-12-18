@@ -7,7 +7,7 @@ import paths
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS jobs(
   id TEXT PRIMARY KEY,            -- platform:native_id
-  platform TEXT NOT NULL,         -- linkedin | bayt | gulftalent | naukrigulf | indeed | remotive | remoteok | himalayas | wwr | greenhouse | lever | ashby | direct
+  platform TEXT NOT NULL,         -- linkedin | bayt | gulftalent | naukrigulf | indeed | remotive | remoteok | himalayas | wwr | greenhouse | lever | ashby | direct | manual
   url TEXT NOT NULL,
   apply_url TEXT,
   apply_type TEXT,                -- easy_apply | quick_apply | external | email | unknown
@@ -53,7 +53,49 @@ CREATE TABLE IF NOT EXISTS runs(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   kind TEXT NOT NULL, started TEXT NOT NULL, finished TEXT, stats TEXT, note TEXT
 );
+CREATE INDEX IF NOT EXISTS events_job ON events(job_id);
+-- Every resume document the plugin produced: base variants, improved, role versions, per-job tailored.
+CREATE TABLE IF NOT EXISTS resumes(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,             -- base | improved | role | tailored
+  name TEXT NOT NULL,             -- variant name or a label
+  title TEXT,                     -- headline title on the resume
+  template TEXT NOT NULL DEFAULT 'classic',
+  spec TEXT,                      -- JSON spec it was rendered from (re-render in another template)
+  pdf_path TEXT NOT NULL,         -- relative to the data folder
+  pages INTEGER,
+  job_id TEXT,                    -- tailored: the job it was made for
+  job_title TEXT, company TEXT,
+  ats_score INTEGER, ats_before INTEGER, ats_report TEXT,   -- JSON
+  task_id INTEGER,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS resumes_kind ON resumes(kind);
+-- Resume Studio tasks, run by Claude Code (claude -p) on the user's own subscription.
+CREATE TABLE IF NOT EXISTS tasks(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,             -- improve | role | tailor | ats | render
+  status TEXT NOT NULL DEFAULT 'queued',   -- queued | running | done | failed | cancelled
+  request TEXT NOT NULL,          -- JSON
+  steps TEXT,                     -- JSON list of {ts, text}
+  result TEXT,                    -- JSON
+  error TEXT, pid INTEGER,
+  created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT
+);
 '''
+
+# Columns added after the first release; added to existing databases on connect.
+MIGRATIONS = {
+    'jobs': {'source': "TEXT DEFAULT 'auto'",   # auto (discovered) | manual (pasted in Resume Studio / by the user)
+             'notes': 'TEXT',
+             'resume_id': 'INTEGER',            # resumes.id of the tailored resume
+             'approved_at': 'TEXT'},             # user approved it for the next apply session
+    'questions': {'norm': 'TEXT',                # normalized meaning, to match reworded questions (answers.norm)
+                  'options': 'TEXT',             # JSON list of choices for select/radio fields
+                  'field_type': 'TEXT',          # text | number | select | radio | checkbox | textarea
+                  'answer_key': 'TEXT',          # set for setup suggestions: the answers.yaml key a confirmed answer goes to
+                  'evidence': 'TEXT'},           # where a suggested answer came from (resume, LinkedIn, website, memory)
+}
 
 # Status flow:
 # new -> filtered_out | scored
@@ -76,7 +118,31 @@ def connect():
     c.row_factory = sqlite3.Row
     c.execute('PRAGMA journal_mode=WAL')
     c.executescript(SCHEMA)
+    try:
+        import features
+        for sql in features.schemas():
+            c.executescript(sql)
+        extra = features.columns()
+    except ImportError:
+        extra = {}
+    for table, cols in [*MIGRATIONS.items(), *extra.items()]:
+        have = {r[1] for r in c.execute(f'PRAGMA table_info({table})')}
+        for col, typ in cols.items():
+            if col not in have:
+                c.execute(f'ALTER TABLE {table} ADD COLUMN {col} {typ}')
     return c
+
+
+def add_resume(c, **kw):
+    kw.setdefault('created_at', now())
+    for k in ('spec', 'ats_report'):
+        if k in kw and kw[k] is not None and not isinstance(kw[k], str):
+            kw[k] = json.dumps(kw[k], ensure_ascii=False)
+    cols = ','.join(kw)
+    rid = c.execute(f'INSERT INTO resumes({cols}) VALUES({",".join("?" * len(kw))})', tuple(kw.values())).lastrowid
+    event(c, kw.get('job_id'), 'resume', {'resume_id': rid, 'kind': kw.get('kind'), 'name': kw.get('name'),
+                                          'template': kw.get('template'), 'ats': kw.get('ats_score')})
+    return rid
 
 
 _SUFFIX = re.compile(r'\b(co|company|corp|corporation|inc|llc|ltd|limited|plc|group|holding|holdings|wll|w\.l\.l|kscc|k\.s\.c\.c|kscp|k\.s\.c\.p|kpsc|sak|s\.a\.k|est|establishment|gmbh|bv|sa|ag)\b\.?')
@@ -90,6 +156,7 @@ def norm(s):
 
 
 def norm_company(s):
+    s = re.sub(r'\b(?:[A-Za-z]\.){2,}', lambda m: m.group(0).replace('.', ''), s or '')   # W.L.L. -> WLL, K.S.C.C. -> KSCC
     return re.sub(r'\s+', ' ', _SUFFIX.sub(' ', norm(s))).strip()
 
 
@@ -123,6 +190,8 @@ def upsert_job(c, j):
                j['company'].strip(), j.get('location'), j.get('work_mode', 'unknown'), j.get('posted_at'), t,
                j.get('salary_text'), j.get('description'), key,
                'duplicate' if dup else 'new', f'same as {dup[0]}' if dup else None, t))
+    if j['platform'] == 'manual':
+        c.execute("UPDATE jobs SET source='manual' WHERE id=?", (jid,))
     event(c, jid, 'found', {'platform': j['platform']})
     return jid, True
 
@@ -138,12 +207,18 @@ def set_fields(c, jid, **kw):
         if k in kw and not isinstance(kw[k], str):
             kw[k] = json.dumps(kw[k], ensure_ascii=False)
     kw['updated_at'] = now()
+    prev = c.execute('SELECT status FROM jobs WHERE id=?', (jid,)).fetchone() if 'status' in kw else None
     cols = ','.join(f'{k}=?' for k in kw)
     n = c.execute(f'UPDATE jobs SET {cols} WHERE id=?', (*kw.values(), jid)).rowcount
     if not n:
         raise KeyError(jid)
     if 'status' in kw or 'outcome' in kw:
-        event(c, jid, 'status', {k: kw[k] for k in ('status', 'status_reason', 'outcome') if k in kw})
+        event(c, jid, 'status', {**{k: kw[k] for k in ('status', 'status_reason', 'outcome') if k in kw},
+                                 **({'from': prev['status']} if prev and prev['status'] != kw.get('status') else {})})
+    if 'fit_score' in kw:
+        event(c, jid, 'scored', {'fit': kw['fit_score']})
+    if 'ats_after' in kw and kw['ats_after'] is not None:
+        event(c, jid, 'ats', {'before': kw.get('ats_before'), 'after': kw['ats_after']})
 
 
 def get(c, jid):

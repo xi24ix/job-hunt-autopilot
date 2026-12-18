@@ -1,10 +1,31 @@
 {
   "name": "job-hunt",
-  "version": "0.1.0",
-  "description": "Job-hunt autopilot: finds jobs from the last 24 hours, scores fit, tailors a truthful ATS-friendly resume per job, and applies in your own Chrome after you approve. Includes a guided setup checklist and a local dashboard.",
-  "author": { "name": "xi24ix", "url": "https://github.com/xi24ix" },
+  "version": "0.2.0",
+  "description": "Your job hunt on autopilot, without the spam. Finds fresh jobs (last 24 hours) on LinkedIn, Indeed, Bayt, GulfTalent, Naukri Gulf, remote boards and 9 country packs, screens out scams, ghost jobs and roles you aren't eligible for, scores each match against your real experience, and writes a truthful resume tailored to it. Resume Studio turns your old resume, LinkedIn and portfolio into an improved resume and role or job-tailored versions in 8 ATS-readable designs, using your own Claude subscription. Applies from your own Chrome only after you approve, with receipts, platform-safety limits and a growing answer bank. After you apply: an interview pipeline you move by hand, follow-up drafts, warm-path outreach drafts, and Prepare for interview: a sourced company brief (size, latest news, website and social links) plus likely questions with suggested answers from your own experience, and mock-interview practice in chat. Everything stays on a live local dashboard with settings, insights and Markdown/JSON export.",
+  "author": {
+    "name": "Hossein J Zobeidi",
+    "email": "hossein@zobeidi.com",
+    "url": "https://zobeidi.com"
+  },
   "homepage": "https://github.com/xi24ix/job-hunt-autopilot",
   "repository": "https://github.com/xi24ix/job-hunt-autopilot",
   "license": "MIT",
-  "keywords": ["jobs", "job-search", "resume", "ats", "linkedin", "career", "automation"]
+  "keywords": [
+    "jobs",
+    "job-search",
+    "resume",
+    "cv",
+    "ats",
+    "resume-builder",
+    "linkedin",
+    "career",
+    "job-applications",
+    "automation",
+    "interview-prep",
+    "interview-questions",
+    "company-research",
+    "job-tracker",
+    "gulf-jobs",
+    "remote-jobs"
+  ]
 }

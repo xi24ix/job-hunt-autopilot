@@ -1,0 +1,127 @@
+# Country pack: United Arab Emirates. Fictional example profile: copy it to your data folder as profile.yaml and edit
+# the lines marked CHANGE. Board notes and application norms: skills/job-hunt/references/regions.md.
+# Search URLs are starting points: {q} = query, {q_slug} = query-with-dashes, {location} = candidate.base_city.
+# Platform comments saying "unverified" need a check of the site's date filter on the first run (discovery.md).
+
+candidate:
+  base_city: Dubai               # CHANGE
+  country: United Arab Emirates  # CHANGE
+  timezone: Asia/Dubai
+  # nationality: ASK             # optional; e.g. "Indian". Used by the nationalization filter (GCC "nationals only" posts)
+
+caps:                            # be conservative: platforms restrict accounts that apply too fast
+  per_day_total: 15
+  per_day_target: 10
+  per_platform_per_day:
+    linkedin: 10
+    bayt: 8
+    gulftalent: 6
+    naukrigulf: 6
+    indeed: 4
+    direct: 8
+    remote_board: 6
+  per_company_days: 60
+  per_company_max: 2
+  pause_between_applications_sec: [45, 120]
+# safety: trust ramp and platform health use the defaults (see templates/profile.yaml to change them)
+
+thresholds:
+  shortlist_fit: 65              # queue for applying at or above
+  maybe_fit: 55
+  min_ats_after: 60              # share of the job's stated requirements the tailored resume must cover
+  max_posting_age_days: 3
+
+salary_floor:                    # per month, compared when a post states salary (salary_check also converts roughly)
+  onsite: {currency: AED, monthly: 18000}   # CHANGE (monthly package)
+  remote: {currency: USD, monthly: 4000}   # CHANGE (remote roles paid in USD)
+
+salary_benchmarks:               # ILLUSTRATIVE placeholders, not data: replace with a published salary guide you trust
+  illustrative: true
+  source: "illustrative placeholder (United Arab Emirates, Dec 2026): replace with a salary guide"
+  default: {currency: AED, low: 18000, median: 26000, high: 38000}     # per month
+  families:
+    product: {currency: AED, low: 25000, median: 35000, high: 50000}
+
+locations:
+  onsite_hybrid_allowed: [Dubai, Abu Dhabi, Sharjah, United Arab Emirates]   # CHANGE: places you accept onsite/hybrid
+  remote_allowed_markers:        # a remote job passes if its LOCATION field has one of these (lowercase)
+    - united arab emirates
+    - uae
+    - gcc
+    - gulf
+    - mena
+    - middle east
+    - emea
+    - worldwide
+    - anywhere
+    - gmt+4
+    - utc+4
+  remote_description_markers:    # used only when the location field is just "Remote"
+    - work from anywhere
+    - remote worldwide
+    - hiring globally
+    - emea
+    - mena
+    - gcc
+    - middle east
+  remote_blocking_markers:       # a remote job fails if any of these appears
+    - us only
+    - usa only
+    - united states only
+    - must be located in the us
+    - us citizens
+    - uk only
+    - eu only
+    - india only
+    - canada only
+
+hard_reject_phrases:             # Emiratisation roles reserved for nationals; the nationalization filter also catches these when candidate.nationality is set
+  - uae nationals only
+  - emiratis only
+  - emirati nationals only
+  - emirati candidates only
+  - "nationality: emirati"
+
+title_exclude: [intern, internship, trainee, driver, cashier, receptionist, call center, data entry]
+
+blacklist_companies: []
+
+# Role families in priority order (1 = highest). variant = a variant name in facts.yaml.
+role_families:
+  - key: product
+    priority: 1
+    variant: PM
+    label: Product Management
+    queries: ["product manager", "product owner", "digital product manager"]
+  - key: project
+    priority: 2
+    variant: PM                  # make a project-manager variant in Resume Studio (Role) and put its name here
+    label: Project & Delivery Management
+    queries: ["project manager", "delivery manager", "program manager"]
+
+remote_families: [product]       # families also searched as remote roles (remote is global competition: stay focused)
+
+platform_order: [linkedin, bayt, gulftalent, naukrigulf, indeed, remote_boards]
+
+platforms:
+  linkedin:
+    enabled: true
+    onsite_search: "https://www.linkedin.com/jobs/search/?keywords={q}&location={location}&f_TPR=r86400&sortBy=DD"
+    remote_search: "https://www.linkedin.com/jobs/search/?keywords={q}&location=Worldwide&f_WT=2&f_TPR=r86400&sortBy=DD"
+  bayt:
+    enabled: true
+    all_24h: "https://www.bayt.com/en/uae/jobs/?filters%5Bjb_last_modification_date_interval%5D%5B%5D=3"
+    search: "https://www.bayt.com/en/uae/jobs/{q_slug}-jobs/?filters%5Bjb_last_modification_date_interval%5D%5B%5D=3"
+  gulftalent:
+    enabled: true   # no date filter: keep rows dated today/yesterday
+    all: "https://www.gulftalent.com/uae/jobs"
+    search: "https://www.gulftalent.com/uae/jobs/title/{q_slug}"
+  naukrigulf:
+    enabled: true   # sort by date
+    all: "https://www.naukrigulf.com/jobs-in-uae"
+    search: "https://www.naukrigulf.com/{q_slug}-jobs-in-uae"
+  indeed:
+    enabled: true
+    onsite_search: "https://ae.indeed.com/jobs?q={q}&l={location}&fromage=1&sort=date"
+  remote_boards:
+    enabled: true               # public APIs, no login: Remotive, RemoteOK, Himalayas, We Work Remotely

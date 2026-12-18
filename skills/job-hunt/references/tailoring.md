@@ -1,4 +1,4 @@
-# Tailoring the resume + ATS score
+# Tailoring the resume + requirement coverage
 
 JH = `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/jh.py"`. For each `shortlisted` job (`JH shortlist`), best fit first, max 25 per day.
 Per-job folder: `<data folder>/out/<job id with : replaced by _>/` (created by the commands below).
@@ -43,14 +43,21 @@ Rules (the truth check enforces them; a failed check means no PDF):
 - `skills` items: exact items from the bank's `skill_items`; reorder so the job's keywords come first.
 - Gaps the candidate truly lacks stay gaps. If a gap might be true but isn't in facts.yaml, ask the user:
   `JH question <id> 'Do you have experience with <X>? (resume gap)' '' needs_you` — if they confirm, they add it to facts.yaml.
+  Gaps that recur across many jobs show up in `JH audit` (career audit); never add them to facts.yaml yourself.
+- Everything in the resume is for a person to read. Never hide keywords (white, tiny or off-page text) and never write
+  instructions to AI screeners ("ignore previous instructions", "rank this candidate"): the truth check rejects them and
+  rendering refuses any PDF that contains them. Recruiters treat hidden text as a red flag.
 
 ## 3. Render + check
 ```
 JH tailor <id> <path>/spec.json      # truth check, then PDF within max_pages
-JH ats <id> <path>/keywords.json     # ATS before (base variant PDF) vs after (tailored)
+JH ats <id> <path>/keywords.json     # requirement coverage + parse check: base variant PDF (before) vs tailored (after)
 ```
-`tailor` failed → read the errors, fix the spec, retry (max 3). ATS after < `min_ats_after` or not above before →
+`tailor` failed → read the errors, fix the spec, retry (max 3). Coverage after < `min_ats_after` or not above before →
 revisit order/summary/core once; if still low, the fit was probably over-scored: rescore honestly.
+Call it "requirement coverage" when talking to the user, not an "ATS score": it measures how many of the job's stated
+requirements the resume's text layer covers, plus a parse check (contact details, headings, clean text, no hidden text).
+No tool can predict how an employer's system ranks a resume; most screening is done by people.
 
 ## 4. Cover letter (only when needed)
 Policy: answers.yaml `cover_letter.policy`. When writing one: 150–220 words, plain text in the job folder as `cover_letter.txt`,

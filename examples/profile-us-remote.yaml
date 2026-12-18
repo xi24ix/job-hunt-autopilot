@@ -1,0 +1,117 @@
+# Country pack: United States, remote only. Fictional example profile: copy it to your data folder as profile.yaml and edit
+# the lines marked CHANGE. Board notes and application norms: skills/job-hunt/references/regions.md.
+# Search URLs are starting points: {q} = query, {q_slug} = query-with-dashes, {location} = candidate.base_city.
+# Platform comments saying "unverified" need a check of the site's date filter on the first run (discovery.md).
+
+candidate:
+  base_city: Austin              # CHANGE
+  country: United States         # CHANGE
+  timezone: America/Chicago
+  # nationality: ASK             # optional; e.g. "Indian". Used by the nationalization filter (GCC "nationals only" posts)
+
+caps:                            # be conservative: platforms restrict accounts that apply too fast
+  per_day_total: 15
+  per_day_target: 10
+  per_platform_per_day:
+    linkedin: 8
+    indeed: 4
+    wellfound: 5
+    direct: 8
+    remote_board: 8
+  per_company_days: 60
+  per_company_max: 2
+  pause_between_applications_sec: [45, 120]
+# safety: trust ramp and platform health use the defaults (see templates/profile.yaml to change them)
+
+thresholds:
+  shortlist_fit: 65              # queue for applying at or above
+  maybe_fit: 55
+  min_ats_after: 60              # share of the job's stated requirements the tailored resume must cover
+  max_posting_age_days: 3
+
+salary_floor:                    # per month, compared when a post states salary (salary_check also converts roughly)
+  onsite: {currency: USD, monthly: 9000}   # CHANGE (~108,000 a year)
+  remote: {currency: USD, monthly: 9000}   # CHANGE (~108,000 a year)
+
+salary_benchmarks:               # ILLUSTRATIVE placeholders, not data: replace with a published salary guide you trust
+  illustrative: true
+  source: "illustrative placeholder (United States, remote only, Dec 2026): replace with a salary guide"
+  default: {currency: USD, low: 8000, median: 10500, high: 14000}     # per month
+  families:
+    product: {currency: USD, low: 10000, median: 12500, high: 16000}
+
+locations:
+  onsite_hybrid_allowed: [Austin, TX]   # CHANGE: places you accept onsite/hybrid
+  remote_allowed_markers:        # a remote job passes if its LOCATION field has one of these (lowercase)
+    - united states
+    - usa
+    - u.s.
+    - us only
+    - us-based
+    - remote - us
+    - remote, us
+    - remote (us
+    - north america
+    - americas
+    - worldwide
+    - anywhere
+  remote_description_markers:    # used only when the location field is just "Remote"
+    - remote in the us
+    - anywhere in the us
+    - us-based
+    - united states
+    - work from anywhere
+    - remote worldwide
+    - north america
+  remote_blocking_markers:       # a remote job fails if any of these appears
+    - uk only
+    - eu only
+    - must be based in europe
+    - canada only
+    - india only
+    - latam only
+    - apac only
+    - must reside in emea
+
+hard_reject_phrases:             # cleared roles; remove these lines if you hold or can get clearance
+  - active secret clearance
+  - ts/sci
+  - top secret clearance
+  - must be able to obtain a security clearance
+
+title_exclude: [intern, internship, trainee, driver, cashier, receptionist, call center, data entry]
+
+blacklist_companies: []
+
+# Role families in priority order (1 = highest). variant = a variant name in facts.yaml.
+role_families:
+  - key: product
+    priority: 1
+    variant: PM
+    label: Product Management
+    queries: ["product manager", "product owner", "digital product manager"]
+  - key: project
+    priority: 2
+    variant: PM                  # make a project-manager variant in Resume Studio (Role) and put its name here
+    label: Project & Delivery Management
+    queries: ["project manager", "delivery manager", "program manager"]
+
+remote_families: [product]       # families also searched as remote roles (remote is global competition: stay focused)
+
+platform_order: [linkedin, indeed, wellfound, builtin, remote_boards]
+
+platforms:
+  linkedin:
+    enabled: true
+    remote_search: "https://www.linkedin.com/jobs/search/?keywords={q}&location=United%20States&f_WT=2&f_TPR=r86400&sortBy=DD"
+  indeed:
+    enabled: true
+    remote_search: "https://www.indeed.com/jobs?q={q}&l=Remote&fromage=1&sort=date"
+  wellfound:
+    enabled: true   # startup jobs; remote filter on the page; needs a Wellfound login
+    search: "https://wellfound.com/role/r/{q_slug}"
+  builtin:
+    enabled: false   # date parameter unverified
+    search: "https://builtin.com/jobs/remote?search={q}&daysSinceUpdated=1"
+  remote_boards:
+    enabled: true               # public APIs, no login: Remotive, RemoteOK, Himalayas, We Work Remotely

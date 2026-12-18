@@ -9,18 +9,22 @@ LinkedIn, Indeed or a supported board works.
 
 ```
 /job-hunt:setup      guided checklist: resume import, preferences, Chrome + site logins, schedule
-/job-hunt:daily      find → filter → score → tailor → ATS check → queue   (never submits)
+/job-hunt:daily      find → filter → score → tailor → coverage check → queue   (never submits)
 /job-hunt:apply      review the queue, say go, it applies one by one in your Chrome
 /job-hunt:dashboard  local dashboard: applied, pipeline, response rate, questions waiting for you
 /job-hunt:status     record outcomes: "Acme interview"
+/job-hunt:followups  follow-ups and thank-yous that are due, drafted for you to send yourself
+/job-hunt:interview  interview prep pack: company brief, likely questions, STAR stories from your facts
 ```
 
 ## What makes it different
 - **Truth check on every resume.** Your resume facts live in one file (`facts.yaml`). Tailoring can choose, order and
   reword around your real bullets, but every number, tool, title, degree and certification must already be in your facts.
   Invented claims fail the check and no PDF is produced. Things you list under `avoid_claims` (e.g. "PMP") can never appear.
-- **ATS score before and after.** Scores keyword coverage on the PDF's actual text layer (what an ATS parses),
-  plus parse checks (name, email, phone, section headings, no broken glyphs).
+- **Requirement coverage + parse check, before and after.** Not a made-up "ATS score": it measures how many of the job's
+  stated requirements the PDF's actual text layer covers (what an ATS parses),
+  plus parse checks (name, email, phone, section headings, no broken glyphs, and no hidden white/tiny/off-page text or
+  instructions aimed at AI screeners: a generated PDF that has any is refused).
 - **"Past 24 hours" discovery.** No email alerts: each run searches each platform's last-day results broadly
   and lets fit scoring decide, which works when employers use inconsistent titles.
 - **Hard filters you control.** Location rules (onsite/hybrid places, remote regions), salary floors in your currency,

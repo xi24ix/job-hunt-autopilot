@@ -55,19 +55,48 @@ Ask, in one or two `AskUserQuestion` rounds:
 - Minimum salary per month for onsite and for remote, with currency.
 - Which platforms they use (LinkedIn, Indeed + country, Bayt / GulfTalent / Naukri Gulf for the Gulf, remote boards).
 - Daily cap (suggest 10–15; warn that LinkedIn restricts accounts that apply too fast).
-Write `<folder>/profile.yaml` from the template (and `${CLAUDE_PLUGIN_ROOT}/examples/profile-kuwait-gulf.yaml` for a
-Gulf example). Remove the `# CHANGE` markers once a value is set. Add nationality-restriction phrases for their region
+Write `<folder>/profile.yaml` from the closest country pack in `${CLAUDE_PLUGIN_ROOT}/examples/` (UK, Germany, India,
+Australia, UAE, Saudi Arabia, Singapore, Netherlands, US-remote, Kuwait/Gulf; boards and norms in
+`${CLAUDE_PLUGIN_ROOT}/skills/job-hunt/references/regions.md`) or from the template. Set `candidate.nationality` if they
+tell you (it lets the GCC "nationals only" filter work; unknown = such jobs are flagged, not filtered). Remove the `# CHANGE` markers once a value is set. Add nationality-restriction phrases for their region
 to `hard_reject_phrases` when they are not a national of it.
 
-## answers
-Fill `answers.yaml` from facts.yaml first (name, email, phone, links, education, total years, current title, languages).
-Derive `years_by_skill` conservatively from job dates. Then ask only the remaining `ASK` items, grouped (identity;
-work authorization; availability and notice; expected salary; demographics, all optional with "Prefer not to say").
-Leave an item `ASK` if they'd rather decide per application: those jobs will come back as "Needs you".
+## answers (autofill first, then ask only what's left)
+Runs right after `resume`, and again after `chrome` (LinkedIn) and whenever Resume Studio learns something new.
+Goal: the user types as little as possible. `JH answers-todo` lists every field still `ASK`.
 
+1. **Gather sources** (read-only):
+   - facts.yaml and the resume files the user attached;
+   - their LinkedIn profile: a "Save to PDF" export if attached; or, once Chrome is connected and they're signed in,
+     open `https://www.linkedin.com/in/me/` in their Chrome and read the profile (About, Experience, Education,
+     Licenses & certifications, Languages, location, "Open to work" preferences). Read only; change nothing;
+   - their website/portfolio from facts.yaml contacts (WebFetch);
+   - Claude's memory on this computer: `~/.claude/CLAUDE.md` and `~/.claude/projects/*/memory/*.md` — search them for
+     job-search facts only (nationality, visa, notice period, salary expectations, relocation, languages, driving license).
+     Tell the user you're checking their Claude memory and skip it if they say no.
+2. **Fill clear facts directly**: `JH set-answer <key> '<value>' --source resume|linkedin|website|memory|facts --evidence '<short quote>'`.
+   Clear = stated explicitly (name, email, phone, links, city, education, languages, current title/employer, total years and
+   `experience.years_by_skill.<skill>` computed conservatively from job dates in facts.yaml, certifications held).
+3. **Suggest judgment calls** (anything inferred, sensitive or with legal weight: work authorization and sponsorship,
+   nationality, notice period, start date, relocation, travel, expected salary, driving license, date of birth, gender,
+   marital status): `JH suggest-answer <key> '<plain question>' '<likely answer>' --source <src> --evidence '<quote>' [--options '[..]']`.
+   These show on the dashboard's Questions tab for one-click Confirm. Never suggest gender/marital status/date of birth
+   unless a source states it; those can stay ASK (forms get "Prefer not to say" where possible).
+   Expected salary: suggest from profile.yaml floors only as "at least <floor>", and say so.
+4. **Report** in chat: "Filled N answers from your resume/LinkedIn/memory (list key → value, source)", then ask the
+   suggestions in one or two `AskUserQuestion` rounds (Confirm / Change). Save each confirmed or changed answer with
+   `JH set-answer <key> '<value>' --source you`. Leave the rest ASK; jobs that need them come back as "Needs you",
+   and once answered they're saved for every future form.
 ## variants
 `JH build-variants`. Report each PDF with its page count; open one for them to look at (`open "<pdf>"` on macOS)
 and ask if the layout is OK.
+
+## claude_login
+Resume Studio on the dashboard runs Claude Code in the background (`claude -p`) on the user's own Claude subscription.
+`JH setup-status` shows whether the CLI is signed in with a subscription. If it says "API key", tell the user that
+generation would be billed to their API account, and that `claude auth login --claudeai` (run in their terminal; it opens
+a browser login) switches it to their Claude subscription. They can skip this if they don't plan to use Resume Studio:
+`JH mark claude_login skipped`.
 
 ## chrome
 Discovery and applying run in the user's own Chrome through Claude in Chrome. Test it: call

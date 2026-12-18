@@ -21,11 +21,35 @@ caps:
   per_company_max: 2
   pause_between_applications_sec: [45, 120]
 
+safety:                          # platform health + trust ramp (features/apply_safety.py); `jh.py health` shows the state
+  trust_ramp:                    # lower caps for the first 14 days after your first application on a platform
+    enabled: true
+    linkedin: [[3, 3], [7, 5], [14, 8]]    # [up to day N, max applications that day]: days 1-3: 3, 4-7: 5, 8-14: 8
+    default: [[3, 4], [7, 6], [14, 10]]    # every other platform
+    exempt: [direct, remote_board, manual]  # employer sites and remote boards: no shared account to protect
+  cooldown_on: [captcha, verification, warning, easy_apply_limit, rate_limit]   # any of these: stop until local midnight
+  repeat_signals: 2              # this many of them within repeat_window_days ...
+  repeat_window_days: 7
+  repeat_pause_hours: 48         # ... pause the platform for 48 h
+  repeat_cap_factor: 0.5         # ... and halve its daily cap
+  repeat_cap_days: 7             # for 7 days
+  # login_wall: the platform waits until you sign in again (ok_session, or Resume on the dashboard)
+
 thresholds:
   shortlist_fit: 65              # apply at or above this
   maybe_fit: 55                  # below shortlist: keep as "maybe", never auto-apply
   min_ats_after: 60              # tailored resume must score at least this
   max_posting_age_days: 3
+
+followups:                       # reminders + drafts after applying; the plugin never sends anything
+  after_days: 7                  # first follow-up this many days after applying, if no response
+  second_after_days: 14          # second follow-up (days after applying)
+  max: 2                         # follow-ups per job
+  # min_fit: 65                  # only for jobs with fit at or above this (default: thresholds.shortlist_fit)
+  # interview -> thank-you note due the same day; interview/assessment -> check-in after_days later
+
+interview_prep:                  # "Prepare for interview" on the dashboard (likely questions + answers + company brief)
+  auto_generate: false           # true: build the full prep pack automatically when a job moves to interview (uses Claude)
 
 salary_floor:                    # compared only when a post states salary in the same currency
   onsite: {currency: KWD, monthly: 800}

@@ -7,7 +7,14 @@ Setup
   jh.py setup-status                   the setup checklist (what is done, what is next)
   jh.py mark <check> <ok|missing|skipped> [note]   record chrome / login.<platform> / schedule checks
   jh.py validate-facts                 structure + every base variant passes the truth check
-  jh.py build-variants [name]          render base resume PDFs into <home>/resumes/
+  jh.py build-variants [name] [--template T]   render base resume PDFs into <home>/resumes/
+Resume Studio
+  jh.py make-resume <improved|role|base> <spec.json> [--name N] [--task T]   truth check + render + record
+  jh.py rerender <resume_id> <template>        same content in another design
+  jh.py ats-file <pdf> <keywords.json> [--resume R]
+  jh.py resumes                                list produced resumes
+  jh.py index-resumes                          record PDFs made before the resumes table existed
+  jh.py task-step <task_id> '<progress line>'  /  task-result <task_id> '<json>'
 Pipeline
   jh.py add <file.json|->              add found jobs (list, or {"jobs":[...]}); hard filters run
   jh.py collect-remote [days]          public remote boards (Remotive, RemoteOK, Himalayas, We Work Remotely)
@@ -23,7 +30,13 @@ Pipeline
   jh.py applied <id> '<evidence>' [screenshot]
   jh.py status <id> <status> [reason]  needs_you | skipped | failed | closed | ...
   jh.py outcome <id> <outcome>         received | rejected | interview | assessment | offer | no_response
-  jh.py question <id> '<question>' '<answer>' <bank|learned|drafted|needs_you>
+  jh.py question <id> '<question>' '<answer>' <bank|learned|drafted|needs_you> [--options '[..]'] [--type select]
+  jh.py answer-lookup '<question>' [--options '[..]']   saved answer for this or a reworded question
+  jh.py questions                      open questions, grouped by meaning, with the jobs waiting on each
+  jh.py answer <question_id> '<answer>'               save the user's answer; unblocks waiting jobs
+  jh.py answers-todo                   answers.yaml fields still ASK (+ where filled ones came from)
+  jh.py set-answer <key> '<value>' --source S [--evidence E]     fill a field (clear facts only)
+  jh.py suggest-answer <key> '<question>' '<value>' --source S [--evidence E] [--options '[..]']   for the user to confirm
   jh.py show <id> / stats / run-start <kind> / run-end <run_id> '<stats json>' ['note']
   jh.py dashboard [port]               serve the dashboard on 127.0.0.1 (default 8787)
 """
@@ -61,13 +74,15 @@ def cmd_add(jobs):
                 res['already_known'] += 1; continue
             res['added'] += 1
             row = db.get(c, jid)
-            if row['status'] == 'duplicate':
-                res['duplicate'] += 1; continue
-            why = rules.hard_filter(row, prof, c)
-            if why:
-                db.set_fields(c, jid, status='filtered_out', status_reason=why); res['filtered_out'] += 1
-            else:
-                res['to_score'] += 1
+            if row['status'] != 'duplicate':
+                why = rules.hard_filter(row, prof, c)
+                if why:
+                    db.set_fields(c, jid, status='filtered_out', status_reason=why)
+            for k, v in _hooks('after_add', c, jid, prof).items():   # e.g. job_quality: scam, eligibility, cross-board dupes
+                if k == 'hook_errors':
+                    res.setdefault('hook_errors', []).extend(v)
+            st = db.get(c, jid)['status']
+            res[st if st in ('duplicate', 'filtered_out') else 'to_score'] += 1
     return res
 
 
@@ -167,6 +182,9 @@ def setup_status():
         f'{n} answers still ASK' if n else None)
     rd = paths.resumes_dir()
     add('variants', 'Base resume PDFs built', rd.exists() and any(rd.glob('*.pdf')))
+    import studio
+    au = studio.auth_status()
+    add('claude_login', 'Claude Code signed in with your Claude subscription (for Resume Studio)', au['ok'], au['detail'])
     for k, label in [('chrome', 'Claude in Chrome connected')]:
         s = st.get(k, {}).get('state')
         add(k, label, True if s == 'ok' else ('skipped' if s == 'skipped' else False), st.get(k, {}).get('note'))
@@ -188,9 +206,55 @@ def setup_status():
             'next': todo[0]['key'] if todo else None, 'items': items}
 
 
+def _opts(a):
+    """Split ['x', '--template', 'modern'] into (['x'], {'template': 'modern'})."""
+    args, opt, i = [], {}, 0
+    while i < len(a):
+        if a[i].startswith('--'):
+            opt[a[i][2:]] = a[i + 1] if i + 1 < len(a) else ''; i += 2
+        else:
+            args.append(a[i]); i += 1
+    return args, opt
+
+
+def _register(c, *, kind, name, title, template, spec, pdf, pages, **kw):
+    """Record a produced PDF in the resumes table (replacing an older row for the same file)."""
+    import db
+    rel = str(Path(pdf).resolve().relative_to(paths.home().resolve()))
+    c.execute('DELETE FROM resumes WHERE pdf_path=?', (rel,))
+    return db.add_resume(c, kind=kind, name=name, title=title, template=template, spec=spec, pdf_path=rel, pages=pages, **kw)
+
+
+def _studio_dir(sub):
+    d = paths.home() / 'studio' / sub
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _hooks(name, *args):
+    """Call <name>(*args) on every feature module that has it (after_gate, after_applied, queue_info); merge results.
+    A failing hook never undoes the core step: its error is reported under hook_errors."""
+    import features
+    res = {}
+    for m in features.modules():
+        if (fn := getattr(m, name, None)):
+            try:
+                res.update(fn(*args) or {})
+            except Exception as ex:
+                res.setdefault('hook_errors', []).append(f'{m.__name__}.{name}: {type(ex).__name__}: {ex}')
+    return res
+
+
 def main(a):
     if not a or a[0] in ('-h', '--help', 'help'):
-        print(__doc__); return
+        print(__doc__)
+        import features
+        fc = features.commands()
+        if fc:
+            print('Features')
+            for k, (_, usage) in sorted(fc.items()):
+                print(f'  jh.py {usage}')
+        return
     cmd, a = a[0], a[1:]
 
     if cmd == 'init':
@@ -223,17 +287,115 @@ def main(a):
         return out({'ok': not errs, 'errors': errs}, 0 if not errs else 1)
     if cmd == 'build-variants':
         import facts, render
+        args, opt = _opts(a)
+        tpl = opt.get('template', 'classic')
         b = facts.Bank()
-        names = a or list(b.facts.get('variants') or {})
+        names = args or list(b.facts.get('variants') or {})
         res = {}
         paths.resumes_dir().mkdir(parents=True, exist_ok=True)
         for n in names:
-            m = b.resolve({'base': n})
-            p = paths.resumes_dir() / f"{m['file']}.pdf"
-            res[n] = {'pdf': str(p), 'pages': render.render(m, p, paths.home())}
+            spec = {'base': n}
+            m = b.resolve(spec)
+            p = paths.resumes_dir() / (f"{m['file']}.pdf" if tpl == 'classic' else f"{m['file']}-{tpl}.pdf")
+            pages = render.render(m, p, paths.home(), template=tpl)
+            with _db().connect() as c:
+                rid = _register(c, kind='base', name=n, title=m['title'], template=tpl, spec=spec, pdf=p, pages=pages)
+            res[n] = {'pdf': str(p), 'pages': pages, 'resume_id': rid}
         return out(res)
 
     import db, rules
+    if cmd == 'make-resume':
+        # make-resume <improved|role|base> <spec.json> [--name N] [--task T]   truth check + render + register
+        import facts, render
+        args, opt = _opts(a)
+        kind, spec = args[0], json.load(open(args[1]))
+        b = facts.Bank()
+        res = b.check(spec)
+        if not res['ok']:
+            return out({'ok': False, **res}, 1)
+        m = b.resolve(spec)
+        tpl = spec.get('template') or 'classic'
+        stem = re.sub(r'\W+', '-', f"{m['file']}-{tpl}").strip('-')
+        pdf = _studio_dir(kind) / f'{stem}.pdf'
+        n = render.render(m, pdf, paths.home(), template=tpl)
+        with db.connect() as c:
+            rid = _register(c, kind=kind, name=opt.get('name') or spec.get('base') or kind, title=m['title'], template=tpl,
+                            spec=spec, pdf=pdf, pages=n, task_id=int(opt['task']) if opt.get('task') else None)
+        return out({'ok': True, 'resume_id': rid, 'pdf': str(pdf), 'pages': n, 'warnings': res['warnings']})
+    if cmd == 'rerender':
+        # rerender <resume_id> <template>   same content, another design (no Claude needed)
+        import facts, render
+        with db.connect() as c:
+            r = c.execute('SELECT * FROM resumes WHERE id=?', (int(a[0]),)).fetchone()
+        if not r:
+            return out({'ok': False, 'error': 'no such resume'}, 1)
+        spec = {**json.loads(r['spec'] or '{}'), 'template': a[1]}
+        m = facts.Bank().resolve(spec)
+        src = paths.home() / r['pdf_path']
+        pdf = src.with_name(re.sub(r'-(classic|' + '|'.join(t['key'] for t in render.TEMPLATES) + r')?$', '', src.stem) + f'-{a[1]}.pdf')
+        n = render.render(m, pdf, paths.home(), template=a[1])
+        with db.connect() as c:
+            rid = _register(c, kind=r['kind'], name=r['name'], title=m['title'], template=a[1], spec=spec, pdf=pdf, pages=n,
+                            job_id=r['job_id'], job_title=r['job_title'], company=r['company'])
+        return out({'ok': True, 'resume_id': rid, 'pdf': str(pdf), 'pages': n})
+    if cmd == 'ats-file':
+        # ats-file <pdf> <keywords.json> [--resume R]   score any PDF against keywords
+        import ats, facts
+        args, opt = _opts(a)
+        kw = json.load(open(args[1]))
+        r = ats.score_pdf(args[0], kw, facts.load())
+        if opt.get('resume'):
+            with db.connect() as c:
+                c.execute('UPDATE resumes SET ats_score=?, ats_report=? WHERE id=?', (r['score'], json.dumps({'after': r}), int(opt['resume'])))
+        return out(r)
+    if cmd == 'index-resumes':
+        # record PDFs made before the resumes table existed
+        import facts
+        n = 0
+        with db.connect() as c:
+            have = {r[0] for r in c.execute('SELECT pdf_path FROM resumes')}
+            for j in c.execute("SELECT id,title,company,resume_path,variant,ats_before,ats_after,updated_at FROM jobs "
+                               "WHERE resume_path IS NOT NULL").fetchall():
+                if j['resume_path'] in have or not (paths.home() / j['resume_path']).exists():
+                    continue
+                sp = paths.home() / Path(j['resume_path']).parent / 'spec.json'
+                rid = db.add_resume(c, kind='tailored', name=j['variant'] or 'tailored', title=j['title'], template='classic',
+                                    spec=sp.read_text() if sp.exists() else None, pdf_path=j['resume_path'], job_id=j['id'],
+                                    job_title=j['title'], company=j['company'], ats_score=j['ats_after'], ats_before=j['ats_before'],
+                                    created_at=j['updated_at'])
+                c.execute('UPDATE jobs SET resume_id=? WHERE id=?', (rid, j['id'])); n += 1
+            try:
+                b = facts.Bank()
+                for name in (b.facts.get('variants') or {}):
+                    m = b.resolve({'base': name})
+                    rel = f"resumes/{m['file']}.pdf"
+                    if rel not in have and (paths.home() / rel).exists():
+                        db.add_resume(c, kind='base', name=name, title=m['title'], template='classic', spec={'base': name},
+                                      pdf_path=rel); n += 1
+            except Exception:
+                pass
+        return out({'indexed': n})
+    if cmd == 'resumes':
+        with db.connect() as c:
+            rows = c.execute('SELECT id,kind,name,title,template,pdf_path,pages,job_id,job_title,company,ats_score,created_at '
+                             'FROM resumes ORDER BY id DESC LIMIT 200').fetchall()
+        return out([dict(r) for r in rows])
+    if cmd == 'task-step':
+        # task-step <task_id> '<progress line shown live on the dashboard>'
+        with db.connect() as c:
+            row = c.execute('SELECT steps FROM tasks WHERE id=?', (int(a[0]),)).fetchone()
+            if not row:
+                return out({'ok': False, 'error': 'no such task'}, 1)
+            steps = json.loads(row['steps'] or '[]') + [{'ts': db.now(), 'text': a[1][:300]}]
+            c.execute('UPDATE tasks SET steps=? WHERE id=?', (json.dumps(steps, ensure_ascii=False), int(a[0])))
+            db.event(c, None, 'task', {'task_id': int(a[0]), 'step': a[1][:300]})
+        return out({'ok': True})
+    if cmd == 'task-result':
+        # task-result <task_id> '<json: resume_id, ats, notes, warnings, job_id>'
+        res = json.loads(a[1])
+        with db.connect() as c:
+            c.execute('UPDATE tasks SET result=? WHERE id=?', (json.dumps(res, ensure_ascii=False), int(a[0])))
+        return out({'ok': True})
     if cmd == 'add':
         data = json.load(sys.stdin if a[0] == '-' else open(a[0]))
         return out(cmd_add(data))
@@ -280,14 +442,21 @@ def main(a):
         if not res['ok']:
             return out({'ok': False, **res}, 1)
         m = b.resolve(spec)
+        tpl = spec.get('template') or 'classic'
         pdf = d / (re.sub(r'\W+', '-', m['name']).strip('-') + '-Resume.pdf')
-        n = render.render(m, pdf, paths.home())
+        n = render.render(m, pdf, paths.home(), template=tpl)
         (d / 'resume.txt').write_text(render.pdf_text(pdf))
         with db.connect() as c:
-            db.set_fields(c, jid, resume_path=str(pdf.relative_to(paths.home())), status='tailored',
+            j = db.get(c, jid)
+            rid = _register(c, kind='tailored', name=spec.get('base') or 'tailored', title=m['title'], template=tpl, spec=spec,
+                            pdf=pdf, pages=n, job_id=jid, job_title=j['title'], company=j['company'],
+                            task_id=int(opt['task']) if (opt := _opts(a[2:])[1]).get('task') else None)
+            st = {} if j['status'] in ('applied', 'applying') else {'status': 'tailored'}
+            db.set_fields(c, jid, resume_path=str(pdf.relative_to(paths.home())), resume_id=rid, **st,
                           **({'variant': spec['base']} if spec.get('base') else {}))
-            db.event(c, jid, 'tailored', {'pages': n, 'warnings': res['warnings']})
-        return out({'ok': True, 'pdf': str(pdf), 'pages': n, 'over_page_limit': n > m['max_pages'], 'warnings': res['warnings']})
+            db.event(c, jid, 'tailored', {'pages': n, 'warnings': res['warnings'], 'resume_id': rid})
+        return out({'ok': True, 'pdf': str(pdf), 'pages': n, 'resume_id': rid, 'over_page_limit': n > m['max_pages'],
+                    'warnings': res['warnings']})
     if cmd == 'ats':
         import ats, facts
         jid, kw = a[0], json.load(open(a[1]))
@@ -302,6 +471,9 @@ def main(a):
         (d / 'ats.json').write_text(json.dumps({'before': before, 'after': after}, ensure_ascii=False, indent=1))
         with db.connect() as c:
             db.set_fields(c, jid, ats_before=before['score'] if before else None, ats_after=after['score'] if after else None)
+            if j.get('resume_id') and after:
+                c.execute('UPDATE resumes SET ats_score=?, ats_before=?, ats_report=? WHERE id=?',
+                          (after['score'], before and before['score'], json.dumps({'before': before, 'after': after}), j['resume_id']))
         main_r = after or before or {}
         return out({'before': before and before['score'], 'after': after and after['score'],
                     'gaps': main_r.get('gaps'), 'parse_checks': main_r.get('parse_checks')})
@@ -309,16 +481,17 @@ def main(a):
         p = rules.profile()
         with db.connect() as c:
             total, per = rules.today_counts(c)
+            extra = _hooks('queue_info', c)   # e.g. platform_health
             rows = c.execute("SELECT id,platform,title,company,fit_score,ats_after,apply_type,apply_url,url,resume_path,family "
-                             "FROM jobs WHERE status IN ('tailored','queued') ORDER BY fit_score DESC").fetchall()
-        prio = {f['key']: f.get('priority', 5) for f in p.get('role_families') or []}
-        rows = sorted((dict(r) for r in rows), key=lambda r: (-(r['fit_score'] or 0) + 3 * prio.get(r['family'], 5)))
+                             "FROM jobs WHERE status IN ('tailored','queued') AND url LIKE 'http%'").fetchall()
+        rows = rules.queue_order(rows, p)   # approved first, then fit + freshness (shared with the dashboard)
         return out({'applied_today': total, 'per_platform_today': per, 'cap_left': p['caps']['per_day_total'] - total,
-                    'home': str(paths.home()), 'jobs': rows})
+                    'home': str(paths.home()), 'jobs': rows, **extra})
     if cmd == 'gate':
         with db.connect() as c:
             ok, why = rules.gate(c, a[0])
-        return out({'ok': ok, 'reasons': why})
+            extra = _hooks('after_gate', c, a[0]) if ok else {}
+        return out({'ok': ok, 'reasons': why, **extra})
     if cmd == 'applied':
         with db.connect() as c:
             j = db.get(c, a[0])
@@ -326,7 +499,8 @@ def main(a):
                 return out({'ok': False, 'error': f"status is {j['status']}; run gate first"}, 1)
             db.set_fields(c, a[0], status='applied', applied_at=db.now(), evidence=a[1],
                           screenshot=a[2] if len(a) > 2 else None, outcome='no_response')
-        return out({'ok': True})
+            extra = _hooks('after_applied', c, a[0], a[1], a[2] if len(a) > 2 else None)
+        return out({'ok': True, **extra})
     if cmd == 'status':
         with db.connect() as c:
             db.set_fields(c, a[0], status=a[1], status_reason=a[2] if len(a) > 2 else None)
@@ -334,13 +508,51 @@ def main(a):
     if cmd == 'outcome':
         with db.connect() as c:
             db.set_fields(c, a[0], outcome=a[1], outcome_at=db.now())
-        return out({'ok': True})
+        import features   # after commit: e.g. follow-ups, interview prep task
+        return out({'ok': True, **features.after_outcome(a[0], a[1])})
     if cmd == 'question':
+        # question <job_id> '<question>' '<answer>' <bank|learned|drafted|needs_you> [--options '["Yes","No"]'] [--type select]
+        import answers
+        args, opt = _opts(a)
+        options = json.loads(opt['options']) if opt.get('options') else None
         with db.connect() as c:
-            j = db.get(c, a[0])
-            c.execute('INSERT INTO questions(job_id,platform,question,answer,source,ts) VALUES(?,?,?,?,?,?)',
-                      (a[0], j['platform'], a[1], a[2], a[3], db.now()))
-        return out({'ok': True})
+            if args[3] == 'needs_you':
+                hit = answers.lookup(args[1], options, c)
+                if hit and hit['fits_options']:
+                    qid = answers.log(c, args[0], args[1], hit['answer'], 'learned', options, opt.get('type'))
+                    return out({'ok': True, 'id': qid, 'already_answered': hit})
+            qid = answers.log(c, args[0], args[1], args[2], args[3], options, opt.get('type'))
+        return out({'ok': True, 'id': qid})
+    if cmd == 'answer-lookup':
+        # answer-lookup '<question>' [--options '[...]']   saved answer for this (or a reworded) question, or null
+        import answers
+        args, opt = _opts(a)
+        return out(answers.lookup(args[0], json.loads(opt['options']) if opt.get('options') else None))
+    if cmd == 'answer':
+        # answer <question_id> '<answer>'   the user's answer (from chat); saved for all future forms
+        import answers
+        with db.connect() as c:
+            return out(answers.answer(c, int(a[0]), a[1]))
+    if cmd == 'answers-todo':
+        import answers
+        return out({'todo': answers.todo(), 'sources': answers.sources()})
+    if cmd == 'set-answer':
+        # set-answer <dotted.key> '<value>' --source resume|linkedin|website|memory|facts|you [--evidence '<quote>']
+        import answers
+        args, opt = _opts(a)
+        return out(answers.set_key(args[0], args[1], opt.get('source'), opt.get('evidence')))
+    if cmd == 'suggest-answer':
+        # suggest-answer <dotted.key> '<question for the user>' '<likely answer>' --source S [--evidence E] [--options '[..]']
+        import answers
+        args, opt = _opts(a)
+        with db.connect() as c:
+            qid = answers.suggest(c, args[0], args[1], args[2], opt.get('source', 'inferred'), opt.get('evidence'),
+                                  json.loads(opt['options']) if opt.get('options') else None)
+        return out({'ok': True, 'question_id': qid})
+    if cmd == 'questions':
+        import answers
+        with db.connect() as c:
+            return out(answers.open_grouped(c))
     if cmd == 'show':
         with db.connect() as c:
             j = db.get(c, a[0])
@@ -362,6 +574,13 @@ def main(a):
         server = Path(__file__).resolve().parent / 'dashboard' / 'server.py'
         port = a[0] if a else '8787'
         return subprocess.call([sys.executable, str(server), port])
+    import features
+    fc = features.commands()
+    if cmd in fc:
+        r = fc[cmd][0](a)
+        if isinstance(r, tuple):
+            return out(r[0], r[1])
+        return out(r)
     out({'error': f'unknown command {cmd}'}, 2)
 
 

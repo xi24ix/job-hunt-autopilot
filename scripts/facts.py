@@ -223,6 +223,9 @@ class Bank:
         if not text:
             return
         self.check_avoid(field, text, errors)
+        import ats
+        for hit in ats.injection_hits(text):
+            errors.append(f'{field}: "{hit}" reads as an instruction to AI screeners; resumes must address people only')
         for pat in EVIDENCE_TERMS:
             if re.search(pat, text, re.I) and not re.search(pat, self.corpus_text, re.I):
                 errors.append(f'{field}: claim "{re.search(pat, text, re.I).group(0)}" has no evidence in facts.yaml')
@@ -297,6 +300,8 @@ def validate_facts(facts):
             if not j.get(k):
                 errs.append(f"job {j['id']}: missing {k}")
     b = Bank(facts)
+    import ats
+    errs += [f'"{h}" reads as an instruction to AI screeners; remove it' for h in ats.injection_hits(b.corpus_text)]
     for name in (facts.get('variants') or {}):
         r = b.check({'base': name})
         if not r['ok']:

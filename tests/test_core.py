@@ -116,6 +116,40 @@ class Pipeline(unittest.TestCase):
             self.assertFalse(ok)
 
 
+class Answers(unittest.TestCase):
+    def test_reworded_question_matches_and_unblocks(self):
+        import answers
+        self.assertGreaterEqual(answers.similarity('How many years of experience do you have with Python?',
+                                                   'Years of Python experience'), answers.THRESHOLD)
+        self.assertLess(answers.similarity('Years of experience with Python?', 'Years of experience with Java?'), answers.THRESHOLD)
+        self.assertLess(answers.similarity('Are you authorized to work in Kuwait?', 'Are you authorized to work in the UAE?'),
+                        answers.THRESHOLD)
+        with db.connect() as c:
+            for n in ('7', '8'):
+                jid, _ = db.upsert_job(c, {'platform': 'indeed', 'native_id': n, 'url': f'https://example.com/q{n}',
+                                           'title': f'PM {n}', 'company': f'Co{n}', 'location': 'Dubai', 'description': 'x'})
+                db.set_fields(c, jid, status='needs_you', resume_path='out/x.pdf')
+            q1 = answers.log(c, 'indeed:7', 'What is your notice period?', '', 'needs_you')
+            answers.log(c, 'indeed:8', 'Notice period?', '', 'needs_you')
+            self.assertEqual(len(answers.open_grouped(c)), 1)
+            r = answers.answer(c, q1, '30 days')
+            self.assertEqual(sorted(r['unblocked_jobs']), ['indeed:7', 'indeed:8'])
+            self.assertEqual(db.get(c, 'indeed:7')['status'], 'tailored')
+            hit = answers.lookup('Please state your notice period', None, c)
+            self.assertEqual(hit['answer'], '30 days')
+            self.assertIsNone(answers.lookup('Do you have a driving license?', None, c))
+        self.assertIn('30 days', (TMP / 'answers.yaml').read_text())
+        self.assertIn('identity:', (TMP / 'answers.yaml').read_text())   # rest of the file kept
+
+    def test_options_must_fit(self):
+        import answers
+        with db.connect() as c:
+            q = answers.log(c, None, 'Are you willing to relocate?', '', 'needs_you')
+            answers.answer(c, q, 'Yes')
+            self.assertTrue(answers.lookup('Willing to relocate?', ['Yes', 'No'], c)['fits_options'])
+            self.assertFalse(answers.lookup('Willing to relocate?', ['Open to it', 'Not open'], c)['fits_options'])
+
+
 class Ats(unittest.TestCase):
     def test_score_text(self):
         F = facts.load()
