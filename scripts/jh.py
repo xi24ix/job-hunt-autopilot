@@ -174,11 +174,10 @@ def tool_problems(res=None):
     if have['playwright']:   # without the package there is nothing to test a browser with yet
         try:
             from playwright.sync_api import sync_playwright
+            import render
             with sync_playwright() as p:
-                try:
-                    p.chromium.launch(channel='chrome').close(); found = 'chrome'
-                except Exception:
-                    p.chromium.launch().close(); found = 'chromium'
+                b, found = render.launch_browser(p)
+                b.close()
             if res is not None:
                 res['pdf_browser'] = found
         except Exception:

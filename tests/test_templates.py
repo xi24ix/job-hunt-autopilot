@@ -1,6 +1,7 @@
 """Resume template tests on the fictional sample data. Run: JH_TEST_PDF=1 python3 -m unittest discover -s tests -v"""
 import os, re, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -50,6 +51,25 @@ class BulletOrder(unittest.TestCase):
         for t in [x['key'] for x in render.TEMPLATES]:
             h = render.page_html(m, template=t)
             self.assertLess(h.index('Mentored two juniors'), h.index('Project Orchid'), t)
+
+
+class FindBrowser(unittest.TestCase):
+    """Chrome is not always in the standard folder (here: moved to another drive)."""
+    def launch(self, works):
+        def go(channel=None, executable_path=None):
+            if (channel or executable_path or 'own') not in works:
+                raise RuntimeError('not found')
+            return 'browser'
+        p = mock.Mock(); p.chromium.launch.side_effect = go
+        with mock.patch.object(render, '_browsers_elsewhere', lambda: iter(['/Volumes/My Drive/broken', '/Volumes/My Drive/Chrome'])):
+            return render.launch_browser(p)[1]
+
+    def test_order(self):
+        self.assertEqual(self.launch({'chrome', 'msedge', 'own'}), 'chrome')
+        self.assertEqual(self.launch({'msedge', 'own'}), 'msedge')
+        self.assertEqual(self.launch({'/Volumes/My Drive/Chrome', 'own'}), '/Volumes/My Drive/Chrome')
+        self.assertEqual(self.launch({'own'}), 'chromium')
+        self.assertRaises(RuntimeError, self.launch, set())
 
 
 class TemplateMeta(unittest.TestCase):

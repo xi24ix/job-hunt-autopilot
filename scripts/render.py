@@ -1,12 +1,12 @@
 """Render an ATS-safe resume PDF (single column, real text layer, tagged PDF) from a resolved spec.
 
-Uses Playwright with the user's installed Chrome (channel="chrome"), falling back to bundled Chromium.
+Uses Playwright with the user's installed Chrome or Edge, wherever it is, falling back to Playwright's own Chromium.
 Tries progressively tighter layouts until the resume fits `max_pages`.
 
 Templates (TEMPLATES) change only typography, color, spacing and header composition. Every template keeps the
 same single reading column, the same section headings and body structure, real text and system fonts only.
 """
-import base64, html, os, re, subprocess
+import base64, html, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 # The original look, kept as the "classic" template. Do not change it: existing resumes are built with it.
@@ -293,6 +293,40 @@ def pages(pdf):
     return int(re.search(r'Pages:\s+(\d+)', out)[1])
 
 
+def _browsers_elsewhere():
+    """Chrome-family browsers outside the standard folders: moved to another drive or the user's own Applications (macOS), or
+    installed under another name (Linux)."""
+    if sys.platform == 'darwin':
+        for app, name in (('com.google.Chrome', 'Google Chrome'), ('com.microsoft.edgemac', 'Microsoft Edge')):
+            try:
+                found = subprocess.run(['mdfind', f"kMDItemCFBundleIdentifier == '{app}'"], capture_output=True, text=True, timeout=10).stdout
+            except (OSError, subprocess.TimeoutExpired):
+                return
+            for path in found.splitlines():
+                exe = Path(path) / 'Contents' / 'MacOS' / name
+                if exe.exists():
+                    yield str(exe)
+    else:
+        for name in ('google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge'):
+            if shutil.which(name):
+                yield shutil.which(name)
+
+
+def launch_browser(p):
+    """(browser, where it was found) for making PDFs: installed Chrome, then Edge, one elsewhere, then Playwright's own."""
+    for ch in ('chrome', 'msedge'):
+        try:
+            return p.chromium.launch(channel=ch), ch
+        except Exception:
+            pass
+    for exe in _browsers_elsewhere():
+        try:
+            return p.chromium.launch(executable_path=exe), exe
+        except Exception:
+            pass
+    return p.chromium.launch(), 'chromium'
+
+
 def render(model, pdf, home=None, template='classic'):
     """Write the PDF in the given template (see TEMPLATES); returns the page count."""
     t = get_template(template)
@@ -308,10 +342,7 @@ def render(model, pdf, home=None, template='classic'):
     tmp = pdf.with_name(f'.{pdf.stem}.{os.getpid()}.tmp.pdf')   # the old PDF stays until the new one passes every check
     try:
         with sync_playwright() as p:
-            try:
-                b = p.chromium.launch(channel='chrome')
-            except Exception:
-                b = p.chromium.launch()
+            b, _ = launch_browser(p)
             pg = b.new_page()
             n = None
             for s in PRESETS:

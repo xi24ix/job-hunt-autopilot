@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.1 (2026-12-18)
+- PDFs: finds Chrome or Edge wherever it is installed, for example on an external drive, not only in the standard folder.
+
 ## 0.3.0 (2026-12-18)
 A pass through every existing feature, fixing what was broken, confusing or inaccurate.
 

@@ -30,10 +30,7 @@ def html_pdf(body, path):
     """A PDF made the same way render.py makes resumes (Playwright + Chrome), from arbitrary HTML."""
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
-        try:
-            b = p.chromium.launch(channel='chrome')
-        except Exception:
-            b = p.chromium.launch()
+        b, _ = render.launch_browser(p)
         pg = b.new_page()
         pg.set_content(f'<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body>{body}</body></html>')
         pg.pdf(path=str(path), format='A4', print_background=True, tagged=True)
