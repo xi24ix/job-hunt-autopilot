@@ -1,0 +1,72 @@
+# Fictional test data: a nurse with licences.
+schema: 1
+person:
+  name: Grace Testwell
+  contact:
+    - {text: "Leeds, UK"}
+    - {text: "(0113) 496 0000", url: "tel:+441134960000"}
+    - {text: grace.testwell@example.com, url: "mailto:grace.testwell@example.com"}
+  photo: null
+jobs:
+  - id: stmary
+    title: Senior Staff Nurse
+    company: St Mary Sample Hospital
+    location: Leeds, UK
+    start: Sep 2019
+    end: Present
+    groups:
+      - id: icu
+        head: Intensive Care Unit (14 beds)
+        bullets:
+          care: "Deliver one-to-one care for ventilated and post-operative patients on a 14-bed intensive care unit."
+          falls: "Cut patient falls 20% in one year by introducing hourly rounding with the physiotherapy team."
+          handover: "Introduced the SBAR handover sheet now used by 45 nurses across three wards."
+          codes: "Respond to cardiac arrest calls as part of the resuscitation team."
+    bullets:
+      mentor: "Mentor six newly qualified nurses and sign off their medication administration competencies."
+      charge: "Act as nurse in charge on night shifts, reporting to the Director of Nursing on staffing."
+      ehr: "Record observations and care plans in the electronic health record (EPIC)."
+  - id: cityward
+    title: Staff Nurse
+    company: City Example Infirmary
+    location: Bradford, UK
+    start: Oct 2016
+    end: Aug 2019
+    bullets:
+      ward: "Cared for up to 8 patients per shift on an acute medical ward."
+      discharge: "Planned discharges with social workers, families and community nurses."
+      wound: "Led wound care training for healthcare assistants."
+      audit: "Ran the monthly hand hygiene audit and reported results to the ward manager."
+education:
+  - {degree: BSc (Hons) Adult Nursing, school: University of Example, start: 2013, end: 2016}
+certifications:
+  - {name: Registered Nurse (Adult), issuer: Nursing and Midwifery Council (NMC), number: "PIN 00A0000E", expires: 2027}
+  - Advanced Life Support (ALS), Resuscitation Council UK, 2023
+  - Basic Life Support (BLS), 2024
+publications: []
+languages: [English (native), Polish (conversational)]
+skills:
+  clinical:
+    name: Clinical
+    items: [Intensive care, Medication administration, Wound care, Patient assessment, Care planning, IV therapy, Infection control]
+  team:
+    name: Teamwork
+    items: [Mentoring, Shift leadership, Discharge planning, Safeguarding]
+avoid_claims: [Prescribing]
+claim_rules: []
+variants:
+  NURSE:
+    file: Grace-Testwell-Nurse
+    title: Senior Staff Nurse
+    sub: Intensive Care | Adult Nursing
+    summary: >-
+      Registered nurse with experience in intensive care and acute medicine. Cut patient falls 20% in one year and
+      mentors six newly qualified nurses.
+    core: Intensive care, Medication administration, Patient assessment, Care planning, Infection control, Mentoring
+    jobs:
+      - job: stmary
+        groups:
+          - {head: stmary.icu, bullets: [stmary.icu.care, stmary.icu.falls, stmary.icu.handover, stmary.icu.codes]}
+        bullets: [stmary.mentor, stmary.charge, stmary.ehr]
+      - {job: cityward, bullets: [cityward.ward, cityward.discharge, cityward.wound, cityward.audit]}
+    skill_groups: [clinical, team]

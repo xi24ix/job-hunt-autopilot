@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.3.0 (2026-12-18)
+A pass through every existing feature, fixing what was broken, confusing or inaccurate.
+
+**Finding jobs**
+- Far fewer good jobs filtered out by mistake: places, titles, salaries and eligibility are read more carefully, and an unclear post is kept and flagged.
+- Every filtered job says why in plain words. "$" is no longer assumed to be US dollars.
+- Better duplicate matching. Remote boards search for your own roles, and one failing board no longer loses the rest.
+- The Gulf quota notes now ship with the plugin (they were missing from earlier releases).
+
+**Resumes**
+- Stricter truth check: catches reworded numbers, inflated titles and new tools, and blocks fewer honest rewordings.
+- Coverage understands plurals, acronyms and UK/US spelling. Scores can shift slightly from earlier ones.
+- A job's general bullets now come before its projects, so they no longer read as part of the last one.
+- A refused PDF no longer deletes the previous one. Studio tasks time out, cancel and survive a restart.
+
+**Applying and after**
+- `gate` needs `--approved`, given only after your yes to that job. Unattended runs and repeat applications are refused.
+- The answer bank no longer mixes up questions that look alike, keeps answers per country or company, and refuses passwords and codes.
+- Undo for stage moves restores days in stage, outcome and reminders. Exports escape text that came from job posts.
+
+**Dashboard**
+- Jobs without a link get their own list instead of disappearing. Undo works after approve, skip and "Never this company".
+- First-run screens say what to do next. Errors are plain sentences. Long lists load 100 at a time.
+
+**Setup**
+- Setup can finish when steps are skipped, and an unplugged drive never leads to a new empty folder.
+- Works on Python 3.9 and newer, and finds the Python that already has the packages when a computer has several.
+- Windows and Linux paths were reviewed in code, not yet tried on real machines.
+
 ## 0.2.1 (2026-12-18)
 - Plugin page: organized description with bullet points, a proper display name, and developer contact links.
 

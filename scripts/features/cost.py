@@ -76,7 +76,10 @@ def record_task(task_id, kind, result_msg, c=None):
 
 
 def summary(days=30):
-    days = max(1, int(days or 30))
+    try:
+        days = min(max(1, int(days or 30)), 3650)
+    except ValueError:
+        raise ValueError(f'days must be a whole number such as 30, not "{days}"') from None
     since = (dt.datetime.now().astimezone() - dt.timedelta(days=days - 1)).replace(
         hour=0, minute=0, second=0, microsecond=0).isoformat(timespec='seconds')
     with db.connect() as c:

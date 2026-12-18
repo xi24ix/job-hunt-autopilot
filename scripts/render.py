@@ -6,7 +6,7 @@ Tries progressively tighter layouts until the resume fits `max_pages`.
 Templates (TEMPLATES) change only typography, color, spacing and header composition. Every template keeps the
 same single reading column, the same section headings and body structure, real text and system fonts only.
 """
-import base64, html, re, subprocess
+import base64, html, os, re, subprocess
 from pathlib import Path
 
 # The original look, kept as the "classic" template. Do not change it: existing resumes are built with it.
@@ -172,9 +172,22 @@ def css(key, preset):
 
 
 # ---------- markup ----------
+LONG = 95   # a token longer than this (a web address, usually) is wider than the page, so it may break
+
+
 def e(x):
-    """Escape, and keep hyphenated/slashed tokens (Next.js, CI/CD) on one line."""
-    return re.sub(r'(\w+(?:[-/]\w+)+)', r'<span class="n">\1</span>', html.escape(str(x)))
+    """Escape, and keep hyphenated/slashed tokens (Next.js, CI/CD) on one line unless they are too long for it."""
+    def keep(m):
+        t = m.group(1)
+        return f'<span class="n">{t}</span>' if len(t) <= LONG else re.sub(r'([-/])', r'\1<wbr>', t)
+    s = re.sub(r'(\w+(?:[-/]\w+)+)', keep, html.escape(str(x)))
+    return re.sub(r'[\w@.]{%d,}' % LONG, lambda m: '<wbr>'.join(re.findall(r'.{1,%d}' % (LONG // 2), m.group(0))), s)
+
+
+def _href(url):
+    """facts.yaml web addresses are written with or without https://."""
+    url = str(url).strip()
+    return html.escape(url if re.match(r'(?:https?://|mailto:|tel:)', url, re.I) else 'https://' + url)
 
 
 def _bullets(xs):
@@ -192,7 +205,7 @@ def _bullets(xs):
 
 
 def _link(text, url):
-    return f'<a href="{html.escape(url)}">{e(text)}</a>' if url else e(text)
+    return f'<a href="{_href(url)}">{e(text)}</a>' if url else e(text)
 
 
 def _header(m, photo_data, key):
@@ -221,6 +234,18 @@ def _header(m, photo_data, key):
     return h + f'<p class="c">{contact}</p></header>'
 
 
+def _education(m):
+    if not m['education']:
+        return ''
+    h = '<h2>Education</h2>'
+    for d in m['education']:
+        dates = ' - '.join(e(x) for x in (d.get('start'), d.get('end')) if x)
+        school = f", {e(d['school'])}" if d.get('school') else ''
+        note = f" {e(d['note'])}." if d.get('note') else ''
+        h += f"<p><b>{e(d['degree'])}</b>{school}{', ' + dates if dates else ''}.{note}</p>"
+    return h
+
+
 def page_html(m, photo_data=None, template='classic'):
     key = get_template(template)['key']
     h = _header(m, photo_data, key)
@@ -228,7 +253,10 @@ def page_html(m, photo_data=None, template='classic'):
         h += f'<h2>Professional Summary</h2><p>{e(m["summary"])}</p>'
     if m.get('core'):
         h += f'<h2>Core Skills</h2><p>{e(m["core"])}</p>'
-    h += '<h2>Professional Experience</h2>'
+    if not m['experience']:   # a first resume: studies carry it, so they come before the skills list
+        h += _education(m)
+    else:
+        h += '<h2>Professional Experience</h2>'
     for j in m['experience']:
         loc = f', {e(j["location"])}' if j.get('location') else ''
         if key == 'classic':  # original markup, byte for byte
@@ -236,26 +264,24 @@ def page_html(m, photo_data=None, template='classic'):
         else:  # spans let templates style company and dates; the space separates them when set on one line
             h += (f'<h3>{e(j["title"])}</h3> <p class="co"><span class="cn">{e(j["company"])}{loc}</span> | '
                   f'<span class="cd">{e(j["start"])} - {e(j["end"])}</span></p>')
+            if not (j.get('intro') or j['groups'] or j['bullets']):
+                h += '<div></div>'   # a role with no bullets still ends its line when a template sets roles on one line
         if j.get('intro'):
             h += f'<p>{e(j["intro"])}</p>'
-        for head, url, xs in j['groups']:
-            h += f'<h4>{e(head)}' + (f' | <a href="https://{html.escape(url)}">{e(url)}</a>' if url else '') + '</h4>' + _bullets(xs)
-        if j['bullets']:
+        if j['bullets']:   # before the projects: printed after them, they would read as part of the last project
             h += _bullets(j['bullets'])
+        for head, url, xs in j['groups']:
+            h += f'<h4>{e(head)}' + (f' | <a href="{_href(url)}">{e(url)}</a>' if url else '') + '</h4>' + _bullets(xs)
     if m['skills']:
         sk = '' if key == 'classic' else ' class="sk"'
         h += '<h2>Skills</h2>' + ''.join(f'<p{sk}><b>{e(t)}:</b> {e(x)}</p>' for t, x in m['skills'])
-    if m['education']:
-        h += '<h2>Education</h2>'
-        for d in m['education']:
-            dates = f", {e(d.get('start'))} - {e(d.get('end'))}" if d.get('start') else (f", {e(d.get('end'))}" if d.get('end') else '')
-            note = f" {e(d['note'])}." if d.get('note') else ''
-            h += f"<p><b>{e(d['degree'])}</b>, {e(d.get('school', ''))}{dates}.{note}</p>"
+    if m['experience']:
+        h += _education(m)
     if m['certifications']:
         h += '<h2>Certifications</h2>' + ''.join(f'<p>{e(x)}</p>' for x in m['certifications'])
     if m['publications']:
         h += '<h2>Publications</h2>' + ''.join(
-            f"<p>{e(p['title'])}" + (f", <a href=\"https://{html.escape(p['url'])}\">{e(p['url'])}</a>" if p.get('url') else '') + '</p>'
+            f"<p>{e(p['title'])}" + (f", <a href=\"{_href(p['url'])}\">{e(p['url'])}</a>" if p.get('url') else '') + '</p>'
             for p in m['publications'])
     if m.get('languages'):
         h += f'<h2>Languages</h2><p>{e(m["languages"])}</p>'
@@ -275,25 +301,31 @@ def render(model, pdf, home=None, template='classic'):
     if model.get('photo') and home and t['photo']:
         p = Path(home) / model['photo']
         if p.exists():
-            photo = 'data:image/png;base64,' + base64.b64encode(p.read_bytes()).decode()
+            photo = f'data:image/{"jpeg" if p.suffix.lower() in (".jpg", ".jpeg") else "png"};base64,' + base64.b64encode(p.read_bytes()).decode()
     body = page_html(model, photo, t['key'])
     limit = model.get('max_pages', 2)
-    with sync_playwright() as p:
-        try:
-            b = p.chromium.launch(channel='chrome')
-        except Exception:
-            b = p.chromium.launch()
-        pg = b.new_page()
-        n = None
-        for s in PRESETS:
-            pg.set_content(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{html.escape(model["name"])} - '
-                           f'{html.escape(model["title"])} Resume</title><style>{css(t["key"], s)}</style></head><body>{body}</body></html>')
-            pg.pdf(path=str(pdf), prefer_css_page_size=True, print_background=True, tagged=True)
-            n = pages(pdf)
-            if n <= limit:
-                break
-        b.close()
-    guard(pdf)
+    pdf = Path(pdf)
+    tmp = pdf.with_name(f'.{pdf.stem}.{os.getpid()}.tmp.pdf')   # the old PDF stays until the new one passes every check
+    try:
+        with sync_playwright() as p:
+            try:
+                b = p.chromium.launch(channel='chrome')
+            except Exception:
+                b = p.chromium.launch()
+            pg = b.new_page()
+            n = None
+            for s in PRESETS:
+                pg.set_content(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{html.escape(model["name"])} - '
+                               f'{html.escape(model["title"])} Resume</title><style>{css(t["key"], s)}</style></head><body>{body}</body></html>')
+                pg.pdf(path=str(tmp), prefer_css_page_size=True, print_background=True, tagged=True)
+                n = pages(tmp)
+                if n <= limit:
+                    break
+            b.close()
+        guard(tmp)
+        os.replace(tmp, pdf)
+    finally:
+        tmp.unlink(missing_ok=True)
     return n
 
 

@@ -1,12 +1,34 @@
 """Local dashboard: http://127.0.0.1:8787  (stdlib only, binds to localhost)."""
-import base64, json, mimetypes, os, platform, re, subprocess, sys, urllib.parse
+import base64, hashlib, json, mimetypes, os, platform, re, subprocess, sys, threading, urllib.parse
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
+
+def _utf8():
+    """Same rule as jh.py: UTF-8 for every file and every child process. Windows (and a bare C locale) default to a legacy
+    encoding that breaks accented names. Python can only switch at start, so start again in UTF-8 mode when needed."""
+    import locale
+    legacy = not sys.flags.utf8_mode and locale.getpreferredencoding(False).lower().replace('-', '') != 'utf8'
+    again = legacy and 'JH_UTF8' not in os.environ
+    os.environ['PYTHONUTF8'] = '1'   # inherited by the resume worker's `claude` and jh.py processes
+    if again:
+        os.environ['JH_UTF8'] = '1'
+        cmd = [sys.executable, '-X', 'utf8', *sys.argv]
+        if os.name == 'nt':
+            sys.exit(subprocess.call(cmd))
+        os.execv(sys.executable, cmd)   # same process id, so stopping the dashboard still stops it
+
+
+if __name__ == '__main__':
+    _utf8()   # before the imports below read any file
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-import db, stats, rules, paths, studio  # noqa: E402
-import yaml  # noqa: E402
+try:
+    import yaml  # noqa: E402
+except ImportError:
+    sys.exit(f'The dashboard needs the Python package pyyaml. Install it with:\n  {sys.executable} -m pip install --user pyyaml')
+import db, stats, rules, paths, studio, yamledit  # noqa: E402
 
 GROUPS = {'applied': ['applied'], 'needs_you': ['needs_you'], 'pipeline': ['shortlisted', 'maybe', 'tailored', 'queued', 'applying'],
           'closed': ['skipped', 'failed', 'closed', 'low_fit', 'filtered_out', 'duplicate']}
@@ -16,11 +38,15 @@ LIST_COLS = ('id,platform,url,apply_url,apply_type,title,company,location,work_m
              'fit_score,fit_reasons,ats_before,ats_after,resume_path,status,status_reason,applied_at,outcome,outcome_at,screenshot,risk,eligibility,dupe_of,salary_check,salary_note,nat_status')
 
 
+class Conflict(Exception):
+    """The request does not fit the job's current state (an old page, or a second tab). Sent as 409."""
+
+
 def _url(rel):
     return '/files/' + urllib.parse.quote(rel) if rel else None
 
 
-def jobs(status=None, limit=500, q=None):
+def jobs(status=None, limit=500, q=None, offset=0):
     where, args = [], []
     if status:
         sts = sum((GROUPS.get(s, [s]) for s in status.split(',')), [])
@@ -28,9 +54,9 @@ def jobs(status=None, limit=500, q=None):
     if q:
         where.append('(title LIKE ? OR company LIKE ? OR location LIKE ?)'); args += [f'%{q}%'] * 3
     sql = (f"SELECT {LIST_COLS},source,notes,resume_id,approved_at FROM jobs" + (' WHERE ' + ' AND '.join(where) if where else '') +
-           ' ORDER BY COALESCE(applied_at,updated_at) DESC LIMIT ?')
+           ' ORDER BY COALESCE(applied_at,updated_at) DESC, id LIMIT ? OFFSET ?')
     with db.connect() as c:
-        rows = c.execute(sql, (*args, limit)).fetchall()
+        rows = c.execute(sql, (*args, limit, offset)).fetchall()
     out = []
     for r in rows:
         d = dict(r)
@@ -55,9 +81,59 @@ def save_answer(qid, answer):
         return answers.answer(c, qid, answer)
 
 
+# Which statuses each button may start from. An old page or a second tab must not pull a sent application back.
+CAN = {'skip': {'new', 'scored', 'low_fit', 'maybe', 'shortlisted', 'tailored', 'queued', 'needs_you', 'failed', 'skipped'},
+       'approve': {'tailored', 'queued'},
+       'restore': {'skipped', 'failed', 'queued', 'tailored', 'shortlisted', 'maybe'},
+       'done_by_me': {'new', 'scored', 'low_fit', 'maybe', 'shortlisted', 'tailored', 'queued', 'needs_you', 'failed', 'skipped'}}
+STATUS_WORDS = {'applied': 'already marked as applied', 'applying': 'being applied to right now', 'queued': 'approved', 'tailored': 'in Ready',
+                'needs_you': 'in Needs you', 'skipped': 'skipped', 'failed': 'marked as failed', 'filtered_out': 'filtered out',
+                'duplicate': 'a duplicate', 'closed': 'closed', 'shortlisted': 'on the shortlist', 'low_fit': 'marked as low fit'}
+KEEP = ('status', 'status_reason', 'applied_at', 'evidence', 'outcome', 'outcome_at', 'approved_at', 'stage', 'stage_at')
+_UNDO = {}   # job id -> what its last button press replaced; only for the Undo toast, so memory is enough
+_LOCK = threading.Lock()
+
+
+def _has_link(j):
+    return str(j.get('url') or '').startswith('http')
+
+
+def _block_company(company, remove=False):
+    """Add a company to (or take it off) blacklist_companies in profile.yaml, keeping the file's layout and comments."""
+    p = paths.f('profile.yaml')
+    bl = (yaml.safe_load(p.read_text()) or {}).get('blacklist_companies') or []
+    have = any(db.norm_company(x) == db.norm_company(company) for x in bl)
+    if have == (not remove):
+        return False
+    bl = [x for x in bl if db.norm_company(x) != db.norm_company(company)] if remove else [*bl, company]
+    yamledit.set_path(p, 'blacklist_companies', bl)
+    return True
+
+
+def _undo(c, jid):
+    u = _UNDO.get(jid)
+    if not u or any(db.get(c, i)['status'] != u['now'] for i in u['rows']):
+        raise Conflict('This job changed since then, so there is nothing to undo.')
+    if u['listed']:
+        _block_company(u['company'], remove=True)
+    for i, old in u['rows'].items():
+        db.set_fields(c, i, **{k: v for k, v in old.items() if k != 'outcome'})
+        c.execute('UPDATE jobs SET outcome=? WHERE id=?', (old['outcome'], i))   # outcome may have been empty
+    if u['action'] == 'done_by_me':   # reminders planned for an application that was not sent
+        c.execute("DELETE FROM followups WHERE job_id=? AND status='due'", (jid,))
+    del _UNDO[jid]
+
+
 def job_action(jid, action, value=None):
-    with db.connect() as c:
+    with _LOCK, db.connect() as c:
         j = db.get(c, jid)
+        if action in CAN and j['status'] not in CAN[action]:
+            raise Conflict(f"Nothing changed: this job is {STATUS_WORDS.get(j['status'], j['status'])}. The page was out of date.")
+        if action == 'approve' and not _has_link(j):
+            raise ValueError('This job has no web link, so the apply session cannot open it. Apply yourself, then mark it as applied.')
+        rows, listed = {jid: {k: j.get(k) for k in KEEP}}, False
+        if action == 'undo':
+            return _undo(c, jid)
         if action == 'skip':
             db.set_fields(c, jid, status='skipped', status_reason='skipped on dashboard')
         elif action == 'restore':
@@ -71,19 +147,18 @@ def job_action(jid, action, value=None):
         elif action == 'outcome':
             db.set_fields(c, jid, outcome=value, outcome_at=db.now())
         elif action == 'blacklist':
-            p = paths.f('profile.yaml')
-            text = p.read_text()
-            data = yaml.safe_load(text)
-            bl = data.get('blacklist_companies') or []
-            if j['company'] not in bl:
-                bl.append(j['company'])
-            text = re.sub(r'^blacklist_companies:.*$', 'blacklist_companies: ' + json.dumps(bl, ensure_ascii=False), text, count=1, flags=re.M)
-            p.write_text(text)
-            for r in c.execute("SELECT id, company FROM jobs WHERE status IN ('new','scored','shortlisted','maybe','tailored','queued')").fetchall():
+            listed = _block_company(j['company'])
+            rows = {}
+            for r in c.execute("SELECT * FROM jobs WHERE status IN ('new','scored','shortlisted','maybe','tailored','queued','needs_you')").fetchall():
                 if db.norm_company(r['company']) == db.norm_company(j['company']):
+                    r = dict(r)
+                    rows[r['id']] = {k: r.get(k) for k in KEEP}
                     db.set_fields(c, r['id'], status='filtered_out', status_reason='blacklisted company')
         else:
-            raise ValueError(action)
+            raise ValueError(f'unknown action {action!r}')
+        if action in CAN or action == 'blacklist':
+            now = 'filtered_out' if action == 'blacklist' else db.get(c, jid)['status']
+            _UNDO[jid] = {'action': action, 'rows': rows, 'now': now, 'listed': listed, 'company': j['company']}
     if action == 'outcome':   # after commit: feature hooks (follow-ups, interview prep task)
         import features
         features.after_outcome(jid, value)
@@ -118,7 +193,38 @@ def claude_status():
     return _AUTH['v']
 
 
+def setup_problem():
+    """None, or what a person must do before the dashboard can work (nothing set up yet, or a file that cannot be read)."""
+    gone = paths.home_problem()
+    if gone:   # unplugged drive or moved folder: connecting to the tracker now would create an empty one in its place
+        return {'kind': 'home' if paths.configured() else 'missing', 'file': '', 'home': str(paths.home()), 'text': gone}
+    for name in ('profile.yaml', 'answers.yaml', 'facts.yaml'):
+        p = paths.f(name)
+        if not p.exists():
+            return {'kind': 'missing', 'file': name, 'home': str(paths.home()),
+                    'text': f'Setup is not finished: {name} is missing in {paths.home()}. Run /job-hunt:setup in Claude Code.'}
+        if name != 'profile.yaml':
+            continue
+        try:
+            ok = isinstance((yaml.safe_load(p.read_text()) or {}).get('caps'), dict)
+            why = 'the caps section is missing'
+        except (yaml.YAMLError, AttributeError, UnicodeDecodeError) as ex:
+            ok, m = False, getattr(ex, 'problem_mark', None)
+            why = f'there is a typing mistake near line {m.line + 1}' if m else 'it is not a valid settings file'
+        if not ok:
+            return {'kind': 'broken', 'file': name, 'home': str(paths.home()),
+                    'text': f'{name} cannot be read: {why}. Fix it in a text editor, or ask Claude Code to fix it.'}
+    if 'name: Sample Candidate' in paths.f('facts.yaml').read_text(errors='replace'):   # files copied, setup not done
+        return {'kind': 'sample', 'file': 'facts.yaml', 'home': str(paths.home()),
+                'text': 'facts.yaml still holds the sample person. Run /job-hunt:setup in Claude Code.'}
+    return None
+
+
 def pulse():
+    problem = setup_problem()
+    if problem and not problem['file']:
+        return {'setup': problem, 'version': '0.0.0', 'now': db.now(), 'run': None, 'tasks_running': 0,
+                'counts': {'ready': 0, 'needs_you': 0, 'applied_today': 0, 'cap_left': 0, 'questions': 0}}
     with db.connect() as c:
         ev = c.execute('SELECT MAX(id) FROM events').fetchone()[0] or 0
         tk = c.execute("SELECT COUNT(*), COALESCE(MAX(id),0) FROM tasks WHERE status IN ('queued','running')").fetchone()
@@ -127,8 +233,8 @@ def pulse():
         cnt = {'ready': row[0], 'needs_you': row[1]}
         qn = c.execute("SELECT COUNT(*) FROM questions WHERE confirmed=0 AND source IN ('needs_you','drafted')").fetchone()[0]
         total, _ = rules.today_counts(c)
-    cap = rules.profile()['caps']['per_day_total']
-    return {'version': f'{ev}.{tk[0]}.{tk[1]}', 'now': db.now(), 'run': dict(run) if run else None, 'tasks_running': tk[0],
+    cap = 0 if problem and problem['file'] == 'profile.yaml' else rules.profile()['caps'].get('per_day_total') or 0
+    return {'setup': problem, 'version': f'{ev}.{tk[0]}.{tk[1]}', 'now': db.now(), 'run': dict(run) if run else None, 'tasks_running': tk[0],
             'counts': {'ready': cnt.get('ready') or 0, 'needs_you': cnt.get('needs_you') or 0, 'applied_today': total,
                        'cap_left': max(cap - total, 0), 'questions': qn}}
 
@@ -154,12 +260,14 @@ def queue():
         total, per = rules.today_counts(c)
         rows = c.execute("SELECT id,platform,title,company,location,work_mode,fit_score,ats_before,ats_after,apply_type,url,"
                          "resume_path,family,found_at,salary_text,status,approved_at,source,salary_check,salary_note,nat_status FROM jobs "
-                         "WHERE status IN ('tailored','queued') AND url LIKE 'http%'").fetchall()
-    jobs_ = []
+                         "WHERE status IN ('tailored','queued')").fetchall()
+    jobs_, no_link = [], []
     for r in rules.queue_order(rows, p):   # approved first, then fit + freshness; adds posted_hours, apply_by
-        d = dict(r); d['resume_url'] = _url(d.pop('resume_path')); jobs_.append(d)
+        d = dict(r); d['resume_url'] = _url(d.pop('resume_path'))
+        # tailored in the Studio without a link: the apply session cannot open it (jh.py queue leaves it out too)
+        (jobs_ if _has_link(d) else no_link).append(d)
     return {'applied_today': total, 'cap_left': max(p['caps']['per_day_total'] - total, 0), 'daily_cap': p['caps']['per_day_total'],
-            'per_platform_today': per, 'jobs': jobs_}
+            'per_platform_today': per, 'jobs': jobs_, 'no_link': no_link}
 
 
 def templates():
@@ -193,6 +301,8 @@ def reveal(rid):
     if not r:
         raise KeyError(rid)
     p = paths.home() / r['pdf_path']
+    if not p.exists():
+        raise ValueError(f'The file is no longer there: {p.name} was moved or deleted.')
     if platform.system() == 'Darwin':
         subprocess.Popen(['open', '-R', str(p)])
     elif platform.system() == 'Windows':
@@ -229,12 +339,19 @@ def profile_sources():
 def upload(body):
     name = re.sub(r'[^A-Za-z0-9._ -]+', '_', Path(body.get('name') or 'resume.pdf').name).strip() or 'resume.pdf'
     if Path(name).suffix.lower() not in UPLOAD_EXT:
-        raise ValueError(f'unsupported file type; use {sorted(UPLOAD_EXT)}')
-    data = base64.b64decode(body.get('data') or '', validate=False)
+        raise ValueError('This file type does not work here. Use PDF, Word (.docx or .doc), RTF, TXT or Markdown.')
+    try:
+        data = base64.b64decode(body.get('data') or '', validate=False)
+    except (ValueError, TypeError):
+        raise ValueError('The file did not arrive complete. Try again.') from None
     if not data or len(data) > 10 * 1024 * 1024:
-        raise ValueError('file is empty or larger than 10 MB')
+        raise ValueError('The file is empty or larger than 10 MB.')
     d = paths.home() / 'uploads'
     d.mkdir(parents=True, exist_ok=True)
+    stem, ext, n = Path(name).stem, Path(name).suffix, 1
+    while (d / name).exists() and (d / name).read_bytes() != data:   # a second, different resume.pdf must not replace the first
+        n += 1
+        name = f'{stem}-{n}{ext}'
     (d / name).write_bytes(data)
     return {'name': name, 'path': f'uploads/{name}', 'url': _url(f'uploads/{name}')}
 
@@ -254,6 +371,40 @@ def feature_route(method, path, params, body):
             res = fn(params, body, **{k: urllib.parse.unquote(v) for k, v in m.groupdict().items()})
             return {'ok': True} if res is None else res
     return None
+
+
+def _problem(ex):
+    """(HTTP status, sentence for the toast) for an exception. ValueErrors are written for people; the rest get a plain line."""
+    if isinstance(ex, Conflict):
+        return 409, str(ex)
+    if isinstance(ex, KeyError):
+        return 404, f'Not found: {ex}. It may have been removed; refresh the page.'
+    if isinstance(ex, (FileNotFoundError, yaml.YAMLError, TypeError, AttributeError)):
+        p = setup_problem()
+        if p and p['kind'] != 'sample':
+            return 503, p['text']
+    if isinstance(ex, ValueError):
+        return 400, str(ex)
+    if 'locked' in str(ex):
+        return 503, 'The tracker is busy (a run is writing to it). Try again in a moment.'
+    return 500, f'The dashboard server hit a problem: {type(ex).__name__}: {ex}'
+
+
+def _disposition(name):
+    ascii_ = re.sub(r'[^A-Za-z0-9._ ()-]+', '_', name)
+    return f"attachment; filename=\"{ascii_}\"; filename*=UTF-8''{urllib.parse.quote(name)}"
+
+
+def _page():
+    """index.html and its Content-Security-Policy: only this server's own scripts run, whatever a job posting contains."""
+    b = (HERE / 'index.html').read_bytes()
+    inline = ' '.join("'sha256-" + base64.b64encode(hashlib.sha256(x).digest()).decode() + "'" for x in re.findall(rb'<script>(.*?)</script>', b, re.S))
+    return b, {'Content-Security-Policy': f"default-src 'self'; script-src 'self' {inline}; style-src 'self' 'unsafe-inline'; "
+                                          "img-src 'self' data:; base-uri 'none'; form-action 'self'"}
+
+
+class Server(ThreadingHTTPServer):
+    request_queue_size = 64   # a page load sends about ten requests at once; the default of 5 resets some of them
 
 
 class H(BaseHTTPRequestHandler):
@@ -294,18 +445,21 @@ class H(BaseHTTPRequestHandler):
         qs = dict(urllib.parse.parse_qsl(u.query))
         try:
             if u.path in ('/', '/index.html'):
-                return self._send(200, (HERE / 'index.html').read_bytes(), 'text/html; charset=utf-8')
+                b, csp = _page()
+                return self._send(200, b, 'text/html; charset=utf-8', headers=csp)
             if u.path.startswith('/assets/'):
                 p = (HERE / 'assets' / urllib.parse.unquote(u.path[8:])).resolve()
                 if not (str(p).startswith(str((HERE / 'assets').resolve()) + os.sep) and p.is_file()):
                     return self._send(404, {'error': 'not found'})
                 return self._send(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] or 'application/octet-stream', cache=True)
+            if u.path == '/api/pulse':
+                return self._send(200, pulse())
+            if u.path.startswith('/api/') and paths.home_problem():
+                return self._send(503, {'error': paths.home_problem()})
             if u.path.startswith('/api/'):
                 r = feature_route('GET', u.path, qs, None)
                 if r is not None:
                     return self._send(200, r)
-            if u.path == '/api/pulse':
-                return self._send(200, pulse())
             if u.path == '/api/events':
                 return self._send(200, events(int(qs.get('since', 0)), int(qs.get('limit', 50))))
             if u.path == '/api/queue':
@@ -325,7 +479,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/stats':
                 return self._send(200, stats.stats())
             if u.path == '/api/jobs':
-                return self._send(200, jobs(qs.get('status'), int(qs.get('limit', 500)), qs.get('q')))
+                return self._send(200, jobs(qs.get('status'), int(qs.get('limit', 500)), qs.get('q'), int(qs.get('offset', 0))))
             if u.path == '/api/questions':
                 return self._send(200, open_questions())
             if u.path.startswith('/api/job/') and '/' not in u.path[9:]:   # /api/job/<id>/... -> feature routes
@@ -336,26 +490,40 @@ class H(BaseHTTPRequestHandler):
                 ok = any(str(p).startswith(str((paths.home() / d).resolve()) + os.sep) for d in SERVE_DIRS)
                 if not (ok and p.is_file()):
                     return self._send(404, {'error': 'not found'})
-                extra = {'Content-Disposition': f'attachment; filename="{p.name}"'} if qs.get('download') else {}
-                return self._send(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] or 'application/octet-stream', headers=extra)
+                extra = {'Content-Disposition': _disposition(p.name)} if qs.get('download') else {}
+                ctype = mimetypes.guess_type(p.name)[0] or 'application/octet-stream'
+                if 'html' in ctype or 'xml' in ctype:   # a generated page is only for reading: no scripts, no access to this API
+                    extra['Content-Security-Policy'] = 'sandbox allow-popups allow-popups-to-escape-sandbox'
+                if ctype.startswith('text/'):
+                    ctype += '; charset=utf-8'
+                return self._send(200, p.read_bytes(), ctype, headers=extra)
             return self._send(404, {'error': 'not found'})
-        except KeyError as ex:
-            return self._send(404, {'error': f'unknown {ex}'})
-        except ValueError as ex:
-            return self._send(400, {'error': f'{type(ex).__name__}: {ex}'})
+        except ConnectionError:   # the browser went away (closed tab, cancelled request)
+            return None
         except Exception as ex:
-            return self._send(500, {'error': f'{type(ex).__name__}: {ex}'})
+            code, text = _problem(ex)
+            return self._send(code, {'error': text})
 
     def do_POST(self):
         # JSON + a custom header forces a CORS preflight that this server never approves, so other sites can't POST here.
         if not self._local() or self.headers.get('X-Job-Hunt') != '1':
             return self._send(403, {'error': 'forbidden'})
         u = urllib.parse.urlparse(self.path)
-        n = int(self.headers.get('Content-Length') or 0)
-        if n > 15 * 1024 * 1024:
-            return self._send(413, {'error': 'too large'})
-        body = json.loads(self.rfile.read(n) or b'{}')
         try:
+            n = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            n = -1
+        if n > 15 * 1024 * 1024:
+            return self._send(413, {'error': 'That is too large to send (limit about 10 MB).'})
+        try:
+            body = json.loads(self.rfile.read(n) or b'{}') if n >= 0 else None
+        except (ValueError, RecursionError):
+            body = None
+        if not isinstance(body, dict):
+            return self._send(400, {'error': 'The request could not be read. Reload the page and try again.'})
+        try:
+            if paths.home_problem():
+                return self._send(503, {'error': paths.home_problem()})
             r = feature_route('POST', u.path, {}, body)
             if r is not None:
                 return self._send(200, r)
@@ -369,18 +537,28 @@ class H(BaseHTTPRequestHandler):
             if u.path.startswith('/api/resumes/') and u.path.endswith('/reveal'):
                 return self._send(200, reveal(int(u.path.split('/')[3])))
             if u.path.startswith('/api/job/') and u.path.endswith('/action'):
-                job_action(urllib.parse.unquote(u.path[9:-7]), body['action'], body.get('value'))
+                job_action(urllib.parse.unquote(u.path[9:-7]), body.get('action'), body.get('value'))
                 return self._send(200, {'ok': True})
             if u.path.startswith('/api/question/'):
-                return self._send(200, save_answer(int(u.path.rsplit('/', 1)[1]), body['answer']))
+                return self._send(200, save_answer(int(u.path.rsplit('/', 1)[1]), body.get('answer') or ''))
             return self._send(404, {'error': 'not found'})
+        except ConnectionError:
+            return None
         except Exception as ex:
-            return self._send(400, {'error': f'{type(ex).__name__}: {ex}'})
+            code, text = _problem(ex)
+            return self._send(code, {'error': text})
 
 
 if __name__ == '__main__':
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8787
+    try:
+        httpd = Server(('127.0.0.1', port), H)
+    except OSError:
+        sys.exit(f'Port {port} is in use. If the dashboard is already open at http://127.0.0.1:{port}, use that one; '
+                 f'otherwise start it on another port, for example: {port + 1}')
     print(f'Dashboard on http://127.0.0.1:{port}', flush=True)
+    if os.environ.get('JH_CLAUDE_BIN'):   # the task worker runs in the data folder: a relative path would not be found
+        os.environ['JH_CLAUDE_BIN'] = os.path.abspath(os.environ['JH_CLAUDE_BIN'])
     subprocess.run([sys.executable, str(HERE.parent / 'jh.py'), 'index-resumes'], capture_output=True)
     studio.ensure_worker()
-    ThreadingHTTPServer(('127.0.0.1', port), H).serve_forever()
+    httpd.serve_forever()

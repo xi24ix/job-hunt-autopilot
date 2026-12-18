@@ -6,7 +6,8 @@ A view whose feature module is not installed (e.g. followups) exports empty rath
 JSON shape (version 1), the same for every view:
   {"view": "applied", "version": 1, "exported_at": "<ISO local>", "filters": {...}, "count": N, "items": [...]}
 Items keep the field order listed in FIELDS below; timestamps stay ISO 8601 with offset. Markdown shows dates in
-local time ("2026-12-18 14:05").
+local time ("2026-12-18 14:05"). Job titles, companies, descriptions and form questions come from websites: in Markdown they are
+escaped (no HTML, links, images, headings or broken tables); JSON keeps the original text.
 
 Dashboard: GET /api/export?view=<v>&format=md|json[&filters] returns {"__download__": {filename, mime, body}}, which
 the server sends as a file attachment. CLI: jh.py export <view> [--format md|json] [--out file] [--<filter> value]
@@ -14,6 +15,7 @@ writes <home>/exports/<view>-<YYYY-MM-DD>.<ext> by default.
 """
 import datetime as dt, json, re
 from pathlib import Path
+from urllib.parse import quote
 
 import db, paths
 
@@ -79,7 +81,52 @@ def _cell(v):
         return 'yes' if v else 'no'
     if isinstance(v, (list, dict)):
         v = ', '.join(map(str, v)) if isinstance(v, list) else json.dumps(v, ensure_ascii=False)
-    return re.sub(r'\s*\n\s*', ' ', str(v)).replace('|', '\\|').strip()
+    if isinstance(v, _Url):
+        return quote(v, safe=_URL_SAFE)
+    return _inline(re.sub(r'\s*[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]+\s*', ' ', str(v)).strip())
+
+
+_URL_SAFE = "%/:=&?~#+!$,;'@*"          # keeps a URL as it is, but encodes ( ) < > [ ] | \\ quotes and spaces
+
+
+class _Url(str):
+    """A plain web address that may stay clickable (shown in full, so it can't pretend to be another one)."""
+
+
+def url(v):
+    return _Url(v) if isinstance(v, str) and re.fullmatch(r'https?://[^\s\x00-\x1f]+', v) else v
+
+
+def _inline(s):
+    """Text that shows as typed in Markdown. Ordinary text such as "C++ / C# Developer (R&D)" is unchanged."""
+    s = re.sub(r'\\(?=[!-/:-@\[-`{-~])', r'\\\\', s)
+    s = re.sub(r'&(?=#?\w+;)', '&amp;', s).replace('<', '&lt;')
+    s = re.sub(r'[\[\]|`*]', r'\\\g<0>', s).replace('~~', r'\~\~')
+    s = re.sub(r'(?<![^\W_])_|_(?![^\W_])', r'\\_', s)
+    s = re.sub(r'(?i)\b(https?|ftp)://', r'\1\\://', s)           # no automatic links
+    s = re.sub(r'(?i)\bwww\.', lambda m: m[0][:-1] + '\\.', s)
+    return re.sub(r'^(#{1,6}(?=\s|$)|>|=+\s*$|[-+](?=[\s-]*$))', r'\\\1', s)
+
+
+def block(v):
+    """Text with several lines (a description, an answer): lines and simple lists stay, nothing else becomes markup."""
+    lines = []
+    for ln in str(v or '').strip().splitlines():
+        body = ln.expandtabs(4).strip()
+        pad = len(ln.expandtabs(4)) - len(ln.expandtabs(4).lstrip())
+        bullet = re.match(r'(?:[-*+]|\d{1,3}[.)])\s+(?=\S)', body)
+        if bullet and not re.fullmatch(r'[-*+\s]+', body):
+            mark = re.sub(r'[*+]', '-', bullet[0].strip()) + ' '
+            lines.append(' ' * min(pad, 3) + mark + _inline(body[bullet.end():]))
+        else:
+            lines.append(' ' * min(pad, 3) + _inline(body))
+    return '\n'.join(lines)
+
+
+def link(label, target):
+    """[label](target) for web addresses; anything else (javascript:, file:, ...) is only shown as text."""
+    u = url(str(target or '').strip())
+    return f'[{_cell(label)}]({_cell(u)})' if isinstance(u, _Url) else _cell(label) + (f' ({_cell(u)})' if u else '')
 
 
 def table(cols, rows):
@@ -212,7 +259,7 @@ def v_questions(f):
         part = [i for i in items if i['state'] == st]
         if part:
             md.append(f'## {head} ({len(part)})\n')
-            md.append(table([('Question', 'question'), ('Answer', 'answer'), ('Job', lambda r: ' at '.join(
+            md.append(table([('Question', 'question'), ('Answer', lambda r: url(r['answer'])), ('Job', lambda r: ' at '.join(
                 x for x in (r['title'], r['company']) if x)), ('Source', 'source'), ('Asked', lambda r: local(r['ts'], True))], part))
     return items, '\n'.join(md) or '_No questions yet._\n'
 
@@ -231,9 +278,9 @@ def v_answers(f):
     md = []
     for s in data['sections']:
         md.append(f"## {s['label']}\n")
-        md.append(table([('Field', 'label'), ('Answer', lambda r: 'not set yet (ASK)' if r['is_ask'] else r['value'])], s['items']))
+        md.append(table([('Field', 'label'), ('Answer', lambda r: 'not set yet (ASK)' if r['is_ask'] else url(r['value']))], s['items']))
     md.append(f"## {Q.LABELS['learned']} ({len(data['learned'])})\n")
-    md.append(table([('Question', 'question'), ('Answer', 'answer'), ('Asked', 'uses'), ('Updated', lambda r: local(r['updated_at'], True))],
+    md.append(table([('Question', 'question'), ('Answer', lambda r: url(r['answer'])), ('Asked', 'uses'), ('Updated', lambda r: local(r['updated_at'], True))],
                     data['learned']))
     return items, '\n'.join(md)
 
@@ -268,7 +315,7 @@ def v_followups(f):
     drafts = [i for i in items if i.get('draft')]
     for i in drafts:
         md += f"\n### {i['kind'].replace('_', ' ').capitalize()}: {_cell(i['title'])} at {_cell(i['company'])}\n\n" + \
-              '\n'.join('> ' + ln for ln in str(i['draft']).splitlines()) + '\n'
+              '\n'.join('> ' + ln for ln in block(i['draft']).splitlines()) + '\n'
     return items, md
 
 
@@ -299,15 +346,15 @@ def v_receipts(f):
         j = it['job'] or {}
         md.append(f"## {_cell(j.get('title'))} at {_cell(j.get('company'))}\n")
         meta = [('Applied', local(it['applied_at'] or it['finished_at'])), ('Platform', j.get('platform')),
-                ('Posting', j.get('url')), ('Location', j.get('location')), ('Salary', j.get('salary')),
+                ('Posting', url(j.get('url'))), ('Location', j.get('location')), ('Salary', j.get('salary')),
                 ('Receipt', it['status']), ('Resume sent', Path(it['files']['resume']).name if it['files'].get('resume') else None)]
         md.append('\n'.join(f'- **{k}:** {_cell(v)}' for k, v in meta if v) + '\n')
         md.append('### Fields sent\n')
-        md.append(table([('Field', 'label'), ('Value', 'value'), ('Source', 'source')], it['fields']))
+        md.append(table([('Field', 'label'), ('Value', lambda r: url(r.get('value'))), ('Source', 'source')], it['fields']))
         if it['confirmation_text']:
-            md.append('### Confirmation\n\n' + '\n'.join('> ' + ln for ln in it['confirmation_text'].splitlines()) + '\n')
+            md.append('### Confirmation\n\n' + '\n'.join('> ' + ln for ln in block(it['confirmation_text']).splitlines()) + '\n')
         if j.get('description'):
-            md.append('<details><summary>Job description as posted</summary>\n\n' + str(j['description']).strip() + '\n\n</details>\n')
+            md.append('<details><summary>Job description as posted</summary>\n\n' + block(j['description']) + '\n\n</details>\n')
     return items, '\n'.join(md) or '_No receipts yet._\n'
 
 
@@ -400,7 +447,7 @@ def export(view, fmt='md', filters=None):
                            'filters': f, 'count': len(items), 'items': items}, ensure_ascii=False, indent=2, default=str) + '\n'
     else:
         sub = ' · '.join([f'Exported {now:%Y-%m-%d %H:%M}', f'{len(items)} item' + ('' if len(items) == 1 else 's')] +
-                         [f'{k}: {v}' for k, v in f.items()])
+                         [f'{k}: {_cell(v)}' for k, v in f.items()])
         body = f'# {TITLES[view]}\n\n_{sub}_\n\n{md.rstrip()}\n'
     return {'filename': f'{view}-{now:%Y-%m-%d}.{fmt}', 'mime': FORMATS[fmt], 'body': body, 'count': len(items)}
 
@@ -426,7 +473,7 @@ def _cmd(a):
         return {'ok': False, 'error': str(ex).strip("'")}, 1
     out = Path(opt['out']).expanduser() if opt.get('out') else paths.home() / 'exports' / r['filename']
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(r['body'])
+    out.write_text(r['body'], encoding='utf-8')
     return {'ok': True, 'path': str(out), 'view': args[0], 'count': r['count'], 'bytes': len(r['body'].encode())}
 
 

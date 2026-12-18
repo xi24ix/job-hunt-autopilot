@@ -5,10 +5,15 @@ Per-job folder: `<data folder>/out/<job id with : replaced by _>/` (created by t
 
 ## 1. Keywords → `keywords.json`
 From the description, in the job's own wording: 8–15 required, 3–10 preferred. Skills, tools, methods, domains, languages, credentials. No soft fluff.
+One short requirement per term ("wound care", not "wound care and triage experience"); no years, pay or location (the job-quality check covers those).
 ```json
 {"required":[{"term":"product management","synonyms":["product manager","product owner"]},{"term":"Agile"}],
  "preferred":[{"term":"Figma"},{"term":"Arabic"}]}
+{"required":[{"term":"registered nurse","synonyms":["RN"]},{"term":"intensive care","synonyms":["critical care"]},{"term":"BLS"}],
+ "preferred":[{"term":"wound care"}]}
 ```
+(Two examples; write one object.) Plurals, hyphens, accents, UK/US spelling and common acronyms are matched for you; add synonyms
+only for different words that mean the same thing.
 
 ## 2. Spec → `spec.json`
 `JH bank` lists every id and text you may use. Start from the job's base variant:
@@ -39,7 +44,10 @@ Rules (the truth check enforces them; a failed check means no PDF):
   Most relevant group and bullets first; 12–20 bullets total; keep every job so there are no unexplained gaps.
 - Free text (`title`, `sub`, `summary`, `core`, job `title`/`intro`, skill group names): rewrite for the job, but every number,
   name, tool, credential and seniority word must already appear in facts.yaml. Mirror the job's vocabulary only where true.
-  Headline title: the job's title only if facts.yaml shows that role; never a level the candidate hasn't held.
+  Headline title: the job's title only if facts.yaml shows that role; never a level the candidate hasn't held (checked).
+  Numbers are compared by value and unit: "20 percent" for "20%" and "$2M" for "2 million dollars" pass; a number moved to
+  another unit or currency fails. Years of experience may come from the job dates (breaks don't count): for the whole
+  career, not for one skill. Read the warnings: they list new wording and changed job titles the check can't judge.
 - `skills` items: exact items from the bank's `skill_items`; reorder so the job's keywords come first.
 - Gaps the candidate truly lacks stay gaps. If a gap might be true but isn't in facts.yaml, ask the user:
   `JH question <id> 'Do you have experience with <X>? (resume gap)' '' needs_you` — if they confirm, they add it to facts.yaml.

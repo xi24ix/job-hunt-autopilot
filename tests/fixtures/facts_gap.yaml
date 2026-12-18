@@ -1,0 +1,50 @@
+# Fictional test data: a career gap, accented and very long names.
+schema: 1
+person:
+  name: María-Fernanda Núñez de la Peña-Echeverría
+  contact:
+    - {text: "San Sebastián, España"}
+    - {text: "+34 600 000 000", url: "tel:+34600000000"}
+    - {text: maria.fernanda.nunez.delapena.echeverria@example.com, url: "mailto:maria.fernanda.nunez.delapena.echeverria@example.com"}
+    - {text: linkedin.com/in/maria-fernanda-nunez-de-la-pena-echeverria-contabilidad, url: "https://www.linkedin.com/in/maria-fernanda-nunez-de-la-pena-echeverria-contabilidad"}
+    - {text: "Work permit: EU citizen"}
+  contact_split: 3
+jobs:
+  - id: lopez
+    title: Senior Accountant
+    company: Asesoría López & Hijos, Sociedad de Responsabilidad Limitada Profesional
+    location: San Sebastián, España
+    start: 2022-02
+    end: Present
+    bullets:
+      close: "Close monthly accounts for 18 clients with combined revenue of €2 million."
+      vat: "Prepare quarterly VAT returns and answer tax authority queries."
+      sage: "Moved client ledgers from spreadsheets to Sage 50 & trained 4 colleagues <in person>."
+      payroll: "Run payroll for 130 employees across three clients."
+  - id: banco
+    title: Accounts Payable Clerk
+    company: Banco Ejemplo
+    location: Bilbao, España
+    start: 2014-09
+    end: 2018-06
+    bullets:
+      invoices: "Processed about 400 supplier invoices a month in SAP."
+      recon: "Reconciled bank statements weekly and resolved differences with suppliers."
+      audit: "Prepared files for the year-end external audit."
+education:
+  - {degree: Licenciatura en Administración y Dirección de Empresas, school: Universidad del Ejemplo, start: 2009, end: 2013}
+certifications: []
+publications:
+  - {title: "Guía del IVA para autónomos", url: "https://blog.example.com/guia-del-iva-para-autonomos-y-pequenas-empresas-con-ejemplos-practicos"}
+languages: Spanish (native), Basque (fluent), English (professional)
+skills:
+  acc: {name: Accounting, items: [Month-end close, VAT returns, Payroll, Bank reconciliation, Accounts payable, Accounts receivable]}
+  tools: {name: Tools, items: [Sage 50, SAP, Excel (pivot tables, lookups)]}
+variants:
+  ACCOUNTANT:
+    title: Senior Accountant
+    sub: Month-end Close | VAT | Payroll
+    summary: >-
+      Accountant for small companies, closing monthly accounts for 18 clients. Returned to work in 2022 after a planned
+      break to care for a family member.
+    core: Month-end close, VAT returns, Payroll, Bank reconciliation, Sage 50, SAP

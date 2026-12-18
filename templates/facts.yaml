@@ -3,7 +3,8 @@
 # resume line, number, skill, degree or certification that is not in this file.
 #
 # /job-hunt:setup fills this from your existing resume PDFs; review it before you rely on it.
-# This sample is fictional ("Sample Candidate"); replace all of it.
+# This sample is fictional ("Sample Candidate"); replace all of it. Keep the layout: spaces (not tabs) at the start of a
+# line, and "double quotes" around any text that contains a colon. `jh.py validate-facts` says which line is wrong.
 schema: 1
 
 person:
@@ -19,7 +20,7 @@ person:
   contact_split: 3               # items per line in the header
   photo: null                    # e.g. photo.png in your data folder; only used by variants with show.photo
 
-jobs:                            # most recent first
+jobs:                            # most recent first; include internships and volunteer work (write `jobs: []` if none yet)
   - id: northwind
     title: Senior Product Manager
     company: Northwind Digital

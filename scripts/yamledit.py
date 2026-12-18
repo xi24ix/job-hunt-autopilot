@@ -21,6 +21,67 @@ ITEM = re.compile(r'^(\s*)-(?:\s|$)(.*)$')
 PLAIN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _./&+'()-]*$")
 
 
+CHANGE = re.compile(r'#\s*CHANGE\b[:\s]*(.*)$')   # marks an example value in profile.yaml that the user still has to set
+
+
+# ---------- checking ----------
+
+def read(file):
+    """The file's text (UTF-8; a byte-order mark from Windows editors is dropped)."""
+    return Path(file).read_text(encoding='utf-8-sig')
+
+
+def problem(file):
+    """None when the file is readable YAML with named settings, else one plain sentence saying what to fix and where."""
+    p = Path(file)
+    try:
+        text = read(p)
+        data = yaml.safe_load(text)
+    except UnicodeDecodeError:
+        return f'{p.name} is not saved as UTF-8 text. Open it in a text editor and save it again with the encoding UTF-8.'
+    except yaml.YAMLError as ex:
+        mark = getattr(ex, 'problem_mark', None) or getattr(ex, 'context_mark', None)
+        lines = text.split('\n')
+        n = min(mark.line, len(lines) - 1) if mark else None
+        line = lines[n].strip() if n is not None else ''
+        why = getattr(ex, 'problem', None) or 'it cannot be read'
+        if '\\t' in why or (n is not None and '\t' in lines[n][:len(lines[n]) - len(lines[n].lstrip())]):
+            why = 'the line starts with a tab; use spaces instead'
+        elif 'mapping values are not allowed' in why:
+            why = 'text that contains a colon must be inside "double quotes"'
+        elif 'end of stream' in why or 'end of the stream' in why:
+            why = 'a quote or bracket is opened but never closed'
+        elif 'block end' in why or "',' or" in why:
+            why = 'check the spaces at the start, and that every quote and bracket is closed, on this line and the one above'
+        where = f' on line {n + 1}' + (f' ("{line[:60]}")' if line else '') if n is not None else ''
+        return f'{p.name} has a formatting mistake{where}: {why}.'
+    if not isinstance(data, dict):
+        return f'{p.name} is empty.' if data is None else f'{p.name} should contain "name: value" lines, but it does not.'
+    return None
+
+
+def marked(text):
+    """Dotted keys whose line still carries a "# CHANGE" marker (example values the user has not set)."""
+    lines = text.split('\n')
+    return ['.'.join(path) for i, _, path in _index(lines) if CHANGE.search(split_comment(KEY.match(lines[i])[3])[1])]
+
+
+def unmark(text, dotted):
+    """Drop the "# CHANGE" marker on the line of a key that now has the user's value (a note after "CHANGE:" stays)."""
+    lines = text.split('\n')
+    for i, _, path in _index(lines):
+        key = '.'.join(path)
+        if key != dotted and not dotted.startswith(key + '.'):
+            continue
+        val, comment = split_comment(KEY.match(lines[i])[3])
+        m = CHANGE.search(comment)
+        if m:
+            head = lines[i][:len(lines[i]) - len(comment)]
+            note = m[1].strip() if re.match(r'#\s*CHANGE:', comment.strip()) else ''   # "(~42,000 a year)" belonged to the example
+            lines[i] = head + (f'   # {note}' if note else '')
+    return '\n'.join(lines)
+
+
 # ---------- formatting ----------
 
 def scalar(v):
@@ -223,7 +284,10 @@ def _render_value(lines, i, ind, value):
 def set_path(file, dotted, value, create=True):
     """Set a dotted key (`a.b.0.c`) in a YAML file, keeping comments and layout. Returns the new parsed data."""
     p = Path(file)
-    text = p.read_text()
+    bad = problem(p)
+    if bad and 'is empty' not in bad:
+        raise ValueError(bad)
+    text = read(p)
     data = yaml.safe_load(text) or {}
     parts = [x for x in str(dotted).split('.') if x != '']
     if not parts:
@@ -289,9 +353,9 @@ def _write(p, lines, trailing_nl, want, original):
     try:
         got = yaml.safe_load(out)
     except yaml.YAMLError as ex:
-        raise ValueError(f'edit would break {p.name}: {ex}') from None
+        raise ValueError(f'this change would damage {p.name}, so nothing was saved; edit the file by hand ({ex})') from None
     if got != want:
-        raise ValueError(f'edit to {p.name} did not round-trip; file left unchanged')
+        raise ValueError(f'{p.name} is laid out in a way this editor cannot change safely, so nothing was saved; edit it by hand')
     if out != original:
-        p.write_text(out)
+        p.write_text(out, encoding='utf-8')
     return got

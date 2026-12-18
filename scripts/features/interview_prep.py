@@ -289,6 +289,25 @@ def _answers_yaml():
         return {}
 
 
+def practice_context(jid):
+    """For a mock interview: the saved questions with their answers, the ones not practiced yet first."""
+    with db.connect() as c:
+        j = db.get(c, jid)
+        interviews = _interviews(c, jid)
+    qs = load_questions(jid)['questions']
+    keep = ('id', 'n', 'category', 'question', 'why', 'answer', 'points', 'follow_ups', 'sources', 'gap', 'gap_note', 'practiced', 'user_answer')
+    facts = K.facts_context(j.get('variant'))
+    return {
+        'job': {k: j.get(k) for k in ('id', 'title', 'company')}, 'interviews': interviews,
+        'left': sum(1 for q in qs if not q.get('practiced')), 'total': len(qs),
+        'questions': [{k: q.get(k) for k in keep} for q in sorted(qs, key=lambda q: (bool(q.get('practiced')), q['n']))],
+        'facts': {k: facts[k] for k in ('bullets', 'employers', 'schools', 'certifications', 'avoid_claims')},
+        'save': f"JH interview-question-mark {jid} <question id> --practiced true --user-answer '<what they said>'",
+        'rules': 'Ask one question, then stop and wait. Never show the saved answer before the user has answered. Feedback and the '
+                 'tighter version use only facts and what the user just said; a claim facts.yaml does not back is named as such.',
+        **({} if qs else {'hint': 'no questions saved yet: write the first batch, then practice'})}
+
+
 def questions_context(jid, count=10, focus=None, more=False, memory=False):
     """Everything the drafting agent needs to write interview questions with answers for this job."""
     with db.connect() as c:
@@ -344,6 +363,26 @@ def _bank_plus(extra):
     return b
 
 
+def _fact_parts(b):
+    """Parts of facts.yaml an answer can stand on besides bullets: job ids, education, certifications, languages..."""
+    return {k for k in b.facts if b.facts[k]} | {str(j.get('id')) for j in b.facts.get('jobs') or [] if isinstance(j, dict)}
+
+
+def _bullet_text(b, ref):
+    v = b.bullets.get(ref)           # (job id, text)
+    return v[1] if isinstance(v, (tuple, list)) else v
+
+
+def _answer_unknown(ref):
+    """True when a dotted answers.yaml key is still ASK or does not exist."""
+    if '.' not in ref or ' ' in ref:
+        return False
+    cur = _answers_yaml()
+    for k in ref.split('.'):
+        cur = cur.get(k) if isinstance(cur, dict) else None
+    return cur is None or str(cur).strip() in ('', 'ASK')
+
+
 def _validate_item(i, q, b, memory, errors, warnings):
     tag = f'item {i + 1}'
     if not isinstance(q, dict):
@@ -355,7 +394,7 @@ def _validate_item(i, q, b, memory, errors, warnings):
     cat = q.get('category')
     if cat not in CATEGORIES:
         errors.append(f'{tag}: category must be one of {CATEGORIES}')
-    gap = bool(q.get('gap'))
+    gap = q.get('gap') if isinstance(q.get('gap'), bool) else str(q.get('gap') or '').strip().lower() in ('true', 'yes', '1')
     answer = str(q.get('answer') or '').strip()
     points = q.get('points') or []
     follow = q.get('follow_ups') or []
@@ -372,10 +411,18 @@ def _validate_item(i, q, b, memory, errors, warnings):
         if s['type'] == 'memory' and not memory:
             errors.append(f'{tag}: "memory" sources are only allowed in chat, where the run has your Claude memory '
                           '(save with --memory)'); continue
-        ref = str(s.get('ref') or '').strip()
-        if s['type'] == 'facts' and '.' in ref and ref not in b.bullets and ref not in b.heads:
-            errors.append(f'{tag}: unknown facts.yaml id {ref!r}')
-        clean_src.append({'type': s['type'], 'ref': ref or None, 'text': str(s.get('text') or '').strip() or None})
+        ref, text = str(s.get('ref') or '').strip(), str(s.get('text') or '').strip()
+        if not ref and not text:
+            errors.append(f'{tag}: a {s["type"]} source says nothing: give ref (where) and text (the fact used)'); continue
+        if s['type'] == 'facts':
+            if not ref or (ref not in b.bullets and ref not in b.heads and ref not in _fact_parts(b)):
+                errors.append(f'{tag}: unknown facts.yaml id {ref!r} (use a bullet id from the context)')
+            elif ref in b.bullets:
+                text = _bullet_text(b, ref) or text      # always the real fact, never a rewritten quote
+        if s['type'] == 'answers' and '[' not in answer and _answer_unknown(ref):
+            errors.append(f'{tag}: answers.yaml {ref} is not filled in (ASK): write a placeholder like "[your expected '
+                          'range]" or set gap: true')
+        clean_src.append({'type': s['type'], 'ref': ref or None, 'text': text or None})
     if not gap:
         if not answer:
             errors.append(f'{tag}: answer is required (or set gap: true with a gap_note)')
@@ -422,7 +469,7 @@ def save_questions(jid, items, memory=False, focus=None, replace=False, task=Non
     kept, skipped = [], []
     for q in clean:
         pool = [x['question'] for x in d['questions']] + [x['question'] for x in kept]
-        if any(answers.similarity(q['question'], p) >= DUP_SIMILARITY for p in pool):
+        if any(answers.norm(q['question']) == answers.norm(p) or answers.overlap(q['question'], p) >= DUP_SIMILARITY for p in pool):
             skipped.append(q['question'])
         else:
             kept.append(q)
@@ -473,7 +520,7 @@ def interview_state(jid):
     else:
         st = 'not_started'
     pk = status(jid)
-    return {'job_id': jid, 'title': j['title'], 'company': j['company'],
+    return {'job_id': jid, 'title': j['title'], 'company_name': j['company'],      # `company` is the brief (or null)
             'status': st, 'task_id': t['id'] if t else None, 'error': t.get('error') if t and st == 'failed' else None,
             'based_on': {'resume_url': used['resume_url'], 'resume_label': used['resume_label'], 'template': used['template']},
             'questions': d['questions'], 'batches': d['batches'], 'company': load_brief(jid),
@@ -727,62 +774,64 @@ def export(jid, fmt='md'):
     st = interview_state(jid)
     if fmt == 'json':
         return json.dumps({'view': 'interview_prep', 'version': 1, 'exported_at': db.now(), **st}, ensure_ascii=False, indent=1)
-    L = [f"# Interview prep: {st['title']} at {(st.get('company') or {}).get('name') or ''}", '']
+    from features.export import _cell as t, block, link      # text from job pages and the web is escaped
+    L = [f"# Interview prep: {t(st['title'])} at {t((st.get('company') or {}).get('name') or st['company_name'])}", '']
     if st['based_on']['resume_label']:
-        L += [f"Based on: {st['based_on']['resume_label']}", '']
+        L += [f"Based on: {t(st['based_on']['resume_label'])}", '']
+    src = lambda x: f" ({link('source', x['source'])})" if x.get('source') else ''
     co = st.get('company')
     if co:
-        L += ['## Company brief', f"_As of {co.get('as_of', '')[:10]} · {co['status']}_", '']
+        L += ['## Company brief', f"_As of {t(str(co.get('as_of') or '')[:10])} · {t(co['status'])}_", '']
         if co.get('one_liner'):
-            L.append(co['one_liner'])
+            L.append(t(co['one_liner']))
         for k, label in (('industry', 'Industry'), ('founded', 'Founded'), ('hq', 'Headquarters'),
                          ('funding_or_revenue', 'Funding / revenue')):
             if co.get(k):
-                L.append(f'- **{label}:** {co[k]}')
+                L.append(f'- **{label}:** {t(co[k])}')
         sz = co.get('size') or {}
         if sz.get('employees') or sz.get('range'):
-            L.append(f"- **Size:** {sz.get('employees') or sz.get('range')} ([source]({sz.get('source')}))")
+            L.append(f"- **Size:** {t(sz.get('employees') or sz.get('range'))}{src(sz)}")
         own = co.get('ownership') or {}
         if own.get('type'):
-            L.append(f"- **Ownership:** {own['type']}" + (f" ({own['ticker']})" if own.get('ticker') else ''))
+            L.append(f"- **Ownership:** {t(own['type'])}" + (f" ({t(own['ticker'])})" if own.get('ticker') else ''))
         for k, label in (('locations', 'Locations'), ('products', 'Products')):
             if co.get(k):
-                L.append(f"- **{label}:** {', '.join(co[k])}")
+                L.append(f"- **{label}:** {t(co[k])}")
         if co.get('leadership'):
-            L += ['', '### Leadership'] + [f"- {x['name']}, {x['role']} ([source]({x['source']}))" for x in co['leadership']]
+            L += ['', '### Leadership'] + [f"- {t(x['name'])}, {t(x['role'])}{src(x)}" for x in co['leadership']]
         if co.get('recent_news'):
-            L += ['', '### Recent news'] + [f"- {x.get('date') or ''} [{x.get('title')}]({x.get('url')}): {x.get('summary') or ''}"
-                                            f" ({x.get('source') or ''})" for x in co['recent_news']]
+            L += ['', '### Recent news'] + [f"- {t(x.get('date'))} {link(x.get('title'), x.get('url'))}: {t(x.get('summary'))}"
+                                            f" ({t(x.get('source'))})" for x in co['recent_news']]
         if co.get('culture'):
-            L += ['', '### Culture'] + [f"- {x['text']} ([source]({x['source']}))" for x in co['culture']]
+            L += ['', '### Culture'] + [f"- {t(x['text'])}{src(x)}" for x in co['culture']]
         lk = [(k, v) for k, v in (co.get('links') or {}).items() if v and k != 'other'] + \
              [(x.get('label') or 'link', x['url']) for x in (co.get('links') or {}).get('other') or []]
         if lk:
-            L += ['', '### Links'] + [f'- [{k}]({v})' for k, v in lk]
+            L += ['', '### Links'] + [f'- {link(k, v)}' for k, v in lk]
         if co.get('talking_points'):
-            L += ['', '### Talking points'] + [f'- {x}' for x in co['talking_points']]
+            L += ['', '### Talking points'] + [f'- {t(x)}' for x in co['talking_points']]
         if co.get('unknowns'):
-            L += ['', f"_Not found: {', '.join(co['unknowns'])}_"]
+            L += ['', f"_Not found: {t(co['unknowns'])}_"]
         L.append('')
     if st['questions']:
         L += ['## Likely questions', '']
         for q in st['questions']:
-            L += [f"### {q['n']}. {q['question']}", f"_{q['category']}{' · gap' if q.get('gap') else ''}"
+            L += [f"### {q['n']}. {t(q['question'])}", f"_{t(q['category'])}{' · gap' if q.get('gap') else ''}"
                                                        f"{' · practiced' if q.get('practiced') else ''}_", '']
             if q.get('why'):
-                L.append(f"Why they ask: {q['why']}")
+                L.append(f"Why they ask: {t(q['why'])}")
             if q.get('answer'):
-                L += ['', q['answer']]
+                L += ['', block(q['answer'])]
             if q.get('gap_note'):
-                L += ['', f"> {q['gap_note']}"]
+                L += ['', f"> {t(q['gap_note'])}"]
             if q.get('points'):
-                L += [''] + [f'- {x}' for x in q['points']]
+                L += [''] + [f'- {t(x)}' for x in q['points']]
             if q.get('follow_ups'):
-                L += ['', 'Follow-ups:'] + [f'- {x}' for x in q['follow_ups']]
+                L += ['', 'Follow-ups:'] + [f'- {t(x)}' for x in q['follow_ups']]
             if q.get('sources'):
-                L += ['', 'Sources: ' + '; '.join(f"{x['type']}{' ' + x['ref'] if x.get('ref') else ''}" for x in q['sources'])]
+                L += ['', 'Sources: ' + '; '.join(f"{t(x['type'])}{' ' + t(x['ref']) if x.get('ref') else ''}" for x in q['sources'])]
             if q.get('user_answer'):
-                L += ['', f"Your answer: {q['user_answer']}"]
+                L += ['', 'Your answer:', '', block(q['user_answer'])]
             L.append('')
     pk = st['pack']
     if pk.get('html_url'):
@@ -819,6 +868,8 @@ def _cmd_questions(a):
 
 def _cmd_qcontext(a):
     args, opt = K.opts(a)
+    if 'practice' in opt:
+        return practice_context(args[0])
     return questions_context(args[0], count=int(opt.get('count') or 10), focus=opt.get('focus') or None,
                              more='more' in opt, memory='memory' in opt)
 
@@ -875,8 +926,8 @@ COMMANDS = {
     'interview-save': (_cmd_save, 'interview-save <id> [prep.md]      check STAR stories against facts.yaml, write prep.html'),
     'interview-questions': (_cmd_questions, 'interview-questions <id> [--more] [--count N] [--focus F] [--regenerate] [--refresh-brief]   '
                                             'queue likely questions with answers (Studio task)'),
-    'interview-questions-context': (_cmd_qcontext, 'interview-questions-context <id> [--count N] [--focus F] [--more] [--memory]   '
-                                                   'what a drafting agent needs'),
+    'interview-questions-context': (_cmd_qcontext, 'interview-questions-context <id> [--count N] [--focus F] [--more] [--memory] | --practice   '
+                                                   'what a drafting agent needs (--practice: what a mock interview needs)'),
     'interview-questions-save': (_cmd_qsave, "interview-questions-save <id> '<json array>'|@file [--memory] [--focus F] [--replace] "
                                              '[--task T]   validate, truth-check, dedupe, append a batch'),
     'interview-brief-save': (_cmd_brief_save, "interview-brief-save <id> '<json>'|@file [--refresh]   validate + save the "

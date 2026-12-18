@@ -15,9 +15,14 @@ Boards outside the Gulf (Reed, StepStone, Naukri, SEEK, MyCareersFuture, ...) an
    run summary, go to the next platform. A session that works normally: `JH health-event <platform> ok_session` (clears an
    earlier login wall).
 3. Read the result list with `get_page_text` (cheap) or `read_page`/`javascript_tool` to pull cards: title, company, location, posted time, job URL, native id, easy-apply badge.
-4. **Title triage (no AI call needed for obvious ones):** drop cards whose title is clearly outside every role family (engineering trades, medical, finance/accounting, sales executive, drivers, teachers...). Keep anything plausibly related to AI, digital, IT, product, project/program, transformation, innovation, business development, partnerships, marketing, design, consulting, systems, solutions, data, technology.
+4. **Title triage (no AI call needed for obvious ones):** drop only cards whose title is clearly outside every role family in
+   profile.yaml (for a product manager: drivers, nurses, accountants...; for a nurse the opposite). Titles vary: when in
+   doubt keep the card, scoring decides.
 5. For each kept card, open the job page and capture the full description, work mode, salary if shown, and how to apply (`easy_apply`, `quick_apply`, `external` + the external URL, `email`).
-6. Append to a JSON list and `JH add <file>` after each platform. The response tells you how many passed the hard filters.
+6. Append to a JSON list and `JH add <file>` after each platform. The response tells you how many passed the hard filters and
+   `filtered_reasons` (how many per reason; put the top ones in the run summary). When most of a platform is dropped for one
+   reason, check that rule in profile.yaml with the user. After a settings change, `JH recheck --all` brings back filtered
+   jobs that pass now.
    `JH add` also runs the job-quality checks (scam/ghost red flags, eligibility knockouts, cross-board duplicates):
    high-risk and clearly ineligible jobs are filtered out with the reason; the same job seen on another board becomes a
    `duplicate` of the first one, whose `sources` list keeps every URL. `JH quality <id>` shows the details.
@@ -30,7 +35,9 @@ Job JSON shape for `JH add` (JH = `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/jh.py"
  "location":"Dubai, United Arab Emirates","work_mode":"hybrid","posted_at":"2026-12-18T06:00:00+04:00",
  "salary_text":null,"description":"<full text>"}
 ```
-`work_mode`: onsite | hybrid | remote | unknown. `posted_at`: convert "3 hours ago" to an ISO time.
+`work_mode`: onsite | hybrid | remote | unknown. `posted_at`: convert "3 hours ago" to an ISO time. `salary_text`: copy it as
+posted, with the currency and period ("AED 20,000 per month", "£45k-£55k", "12-18 LPA"); a lone "$" is read by the job's
+country and never filters a job when that is unclear. `location`: copy it as posted; never guess a country.
 
 ## LinkedIn (logged in)
 - Onsite/hybrid: `https://www.linkedin.com/jobs/search/?keywords={q}&location={location}&f_TPR=r86400&sortBy=DD`
@@ -65,7 +72,9 @@ Regional boards have modest daily volume per country, so scan ALL of the country
 - Indeed blocks automation aggressively. Read at most 2 result pages per run; if a verification page appears, stop Indeed for the day.
 
 ## Remote boards (no browser)
-`JH collect-remote 2` fetches Remotive, RemoteOK, Himalayas and We Work Remotely, keeps titles that match remote families, and runs the hard filters.
+`JH collect-remote 2` fetches Remotive, RemoteOK, Himalayas and We Work Remotely, keeps the last 2 days' jobs whose title matches a
+query of the user's `remote_families`, and runs the hard filters. `source_errors` names a board that failed and why: say so in
+the run summary. Run it once per daily run (the boards ask for few requests). Few results: add wordings to the family's `queries`.
 
 ## Employer career pages (optional, weekly)
 Employers that post on their own sites (large local groups, banks, telcos, consultancies) and companies on Greenhouse/Lever/Ashby/Workable.

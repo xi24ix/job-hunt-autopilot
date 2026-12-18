@@ -1,0 +1,234 @@
+# Job-localization (nationalization) rules in the GCC, used by scripts/features/nationalization.py.
+#
+# What this file is for: a hint, not legal advice. Jobs in role families with high localization quotas are flagged
+# softly ("employers here must hire a high share of nationals"), never filtered out on that basis alone. Only an
+# explicit "nationals only" line in a posting filters a job (and only when your nationality is known and differs).
+#
+# Every rule has `as_of` (the date it was last checked) and `source` (where it was checked). The plugin prints a warning
+# when `as_of` is more than 180 days old: policies change often, so re-check the source and update the date.
+# Percentages are the share of the role's workforce that must be nationals; `min_staff` = the establishment size
+# (workers in that role) from which the rule applies. `level`: high (>= 50%) | medium | low | note (information only).
+# `effective_from` / `percent_before`: a change that is announced but not in force yet (the flag shows today's share).
+# Values marked `verified: partial` come from secondary sources that disagree on dates or details.
+# Last full review: 2026-12-18.
+
+countries:
+  saudi_arabia:
+    name: Saudi Arabia
+    scheme: Saudization (Nitaqat)
+    authority: Ministry of Human Resources and Social Development (MHRSD)
+    nationals: [saudi, saudis, saudi national, saudi nationals, saudi citizen, saudi citizens]
+    location_markers: [saudi arabia, ksa, riyadh, jeddah, dammam, khobar, al khobar, mecca, makkah, medina, madinah, neom, dhahran, jubail, tabuk]
+    rules:
+      - id: sa_admin_support
+        family: administrative support
+        keywords: [secretary, secretarial, executive assistant, administrative assistant, admin assistant, office assistant,
+                   receptionist, translator, interpreter, data entry, storekeeper, office manager, document controller,
+                   archiving, clerk]
+        percent: 100
+        min_staff: 1
+        level: high
+        note: "69 administrative-support titles at 100%: 19 from 5 Apr 2026, the rest after a 6-month grace period (about Oct 2026). Secretarial, translation, storekeeping and data entry were already 100% from Apr 2022."
+        as_of: "2026-12-18"
+        source: https://www.arabnews.com/node/2638950
+      - id: sa_customer_service
+        family: customer service
+        keywords: [customer service, customer care, call center, call centre, contact center, contact centre, customer support agent]
+        percent: 100
+        min_staff: 1
+        level: high
+        note: "Customer-service and call-centre roles (including remote work, supervisors and managers) are fully localized."
+        as_of: "2026-12-18"
+        source: https://www.arabnews.pk/node/2219751
+        verified: partial
+      - id: sa_procurement
+        family: procurement
+        keywords: [procurement, purchasing, buyer, sourcing, supply chain specialist, contracts specialist, tender]
+        percent: 70
+        min_staff: 3
+        level: high
+        note: "12 procurement titles at 70% for establishments with 3+ such workers; enforced from 31 May 2026."
+        as_of: "2026-12-18"
+        source: https://www.hrsd.gov.sa/en/node/5578806
+      - id: sa_project_management
+        family: project management
+        keywords: [project manager, project management, pmo, project coordinator, program manager, programme manager]
+        percent: 70
+        percent_before: 40
+        effective_from: "2027-02-14"
+        min_staff: 3
+        level: high
+        note: "Rises from 40% to 70% for establishments with 3+ such workers, effective 14 Feb 2027 (Ministerial Decision 41454, announced Aug 2026)."
+        as_of: "2026-12-18"
+        source: https://www.hrsd.gov.sa/en/media-center/news/%D8%B1%D9%81%D8%B9-%D9%86%D8%B3%D8%A8-%D8%AA%D9%88%D8%B7%D9%8A%D9%86-%D9%85%D9%87%D9%86-%D8%A5%D8%AF%D8%A7%D8%B1%D8%A9-%D8%A7%D9%84%D9%85%D8%B4%D8%A7%D8%B1%D9%8A%D8%B9
+      - id: sa_marketing
+        family: marketing
+        keywords: [marketing, brand manager, digital marketing, marketing specialist, marketing manager, public relations, advertising]
+        percent: 60
+        min_staff: 3
+        level: high
+        note: "Marketing titles at 60% for establishments with 3+ marketing workers, minimum wage SAR 5,500 to count; in force from about Apr 2026."
+        as_of: "2026-12-18"
+        source: https://www.hrsd.gov.sa/en/node/5578960
+      - id: sa_sales
+        family: sales
+        keywords: [sales, sales manager, sales representative, sales executive, account manager, business development representative]
+        percent: 60
+        min_staff: 3
+        level: high
+        note: "Sales titles at 60% for establishments with 3+ sales workers; same decision as marketing (in force about Apr 2026)."
+        as_of: "2026-12-18"
+        source: https://www.hrsd.gov.sa/en/node/5578960
+      - id: sa_accounting
+        family: accounting
+        keywords: [accountant, accounting, auditor, financial accountant, cost accountant, accounts payable, accounts receivable, bookkeeper]
+        percent: 50
+        min_staff: 5
+        level: high
+        note: "44 accounting titles for establishments with 5+ accountants: 40% from Oct 2025, 50% from Oct 2026, then 60% (Oct 2027) and 70% (Oct 2028)."
+        as_of: "2026-12-18"
+        source: https://saudigazette.com.sa/article/656052
+        verified: partial
+      - id: sa_engineering
+        family: engineering
+        keywords: [engineer, engineering]
+        exclude_keywords: [software, machine learning, ai engineer, data engineer, devops, cloud engineer, platform engineer, site reliability,
+                           frontend, front-end, backend, back-end, full stack, full-stack, prompt engineer, security engineer, qa engineer]
+        percent: 30
+        min_staff: 5
+        level: medium
+        note: "46 engineering titles at 30% for establishments with 5+ engineers (minimum wage SAR 8,000 to count), since Jul 2025. 94 engineering-technician titles rise to 35% from May 2027."
+        as_of: "2026-12-18"
+        source: https://www.hrsd.gov.sa/en/node/5578806
+      - id: sa_it
+        family: information technology
+        keywords: [it specialist, it support, network engineer, systems administrator, help desk, technical support, telecommunications]
+        percent: 25
+        min_staff: 5
+        level: medium
+        note: "ICT professions at 25% since Jun 2021 (threshold reported as 3+ or 5+ workers). No later increase found."
+        as_of: "2026-12-18"
+        source: https://www.tamimi.com/news/saudisation-of-it-and-communication-roles/
+        verified: partial
+      - id: sa_hr
+        family: human resources
+        keywords: [human resources, hr specialist, hr officer, recruiter, recruitment, talent acquisition, hr generalist]
+        percent: 100
+        min_staff: 1
+        level: high
+        note: "Reported as part of the 2026 administrative-support decision (HR, recruitment and PR titles). Check the MHRSD list before relying on it."
+        as_of: "2026-12-18"
+        source: https://www.zawya.com/en/economy/gcc/saudi-arabia-to-localize-69-administrative-support-professions-foh5a1q3
+        verified: partial
+
+  uae:
+    name: United Arab Emirates
+    scheme: Emiratisation (Nafis)
+    authority: Ministry of Human Resources and Emiratisation (MOHRE)
+    nationals: [emirati, emiratis, uae national, uae nationals, emirati national, emirati nationals, uae citizen, uae citizens]
+    location_markers: [united arab emirates, uae, dubai, abu dhabi, sharjah, ajman, ras al khaimah, fujairah, umm al quwain, al ain]
+    rules:
+      - id: ae_private_50plus
+        family: all skilled roles
+        keywords: []
+        percent: 10
+        level: low
+        note: "Private companies with 50+ employees must raise Emiratis in skilled jobs by 2 points a year, reaching 10% by 31 Dec 2026 (AED 10,000 per month per missing hire). This is a company-wide target, not a role reservation: it rarely closes a role to non-nationals."
+        as_of: "2026-12-18"
+        source: https://u.ae/en/information-and-services/jobs/Sector-of-employment/employment-in-the-private-sector/emiratis-employment-in-private-sector
+      - id: ae_private_20to49
+        family: all roles in 14 sectors
+        keywords: []
+        level: note
+        note: "Companies with 20-49 employees in 14 sectors (ICT, finance, real estate, professional and admin services, education, health, arts, mining, manufacturing, construction, trade, transport, hospitality) had to hire one Emirati in 2024 and another in 2025, and keep them from 2026."
+        as_of: "2026-12-18"
+        source: https://u.ae/en/information-and-services/jobs/Sector-of-employment/employment-in-the-private-sector/emiratis-employment-in-private-sector
+
+  kuwait:
+    name: Kuwait
+    scheme: Kuwaitization
+    authority: Civil Service Commission (government); Public Authority for Manpower (private sector)
+    nationals: [kuwaiti, kuwaitis, kuwaiti national, kuwaiti nationals, kuwaiti citizen, kuwaiti citizens]
+    location_markers: [kuwait, kuwait city, salmiya, hawally, farwaniya, ahmadi, jahra, shuwaikh, mangaf, fahaheel]
+    rules:
+      - id: kw_government
+        family: government sector
+        keywords: [ministry, government, public authority, municipality, civil service, state agency]
+        match: company_or_description
+        percent: 100
+        level: high
+        note: "Government bodies have replaced expatriates in most job groups: 100% Kuwaitization reported in IT, administrative support, media/PR, statistics and similar categories by Mar 2025; expatriate contracts in non-rare posts are not renewed."
+        as_of: "2026-12-18"
+        source: https://www.arabtimesonline.com/news/government-agencies-complete-100-kuwaitization-in-key-job-categories
+      - id: kw_banking
+        family: banking
+        keywords: [bank, banking]
+        match: company_or_description
+        percent: 70
+        level: high
+        note: "Banking sector national-labour target reported at 70% (banks are reported above 79%). Telecom about 65%, finance/investment about 40%. Check the current table with PAM."
+        as_of: "2026-12-18"
+        source: https://www.arabtimesonline.com/news/kuwait-banking-association-seeks-deadline-extension-on-hiring-70-national-workforce-in-sector/
+        verified: partial
+      - id: kw_private_proposals
+        family: private sector
+        keywords: []
+        level: note
+        note: "Proposals reported in 2024-2025 to raise private-sector quotas (about 50% in oil, about 30% elsewhere) and penalties are not confirmed as enacted."
+        as_of: "2026-12-18"
+        source: https://gulfnews.com/world/gulf/kuwait/kuwait-to-increase-penalties-for-private-sector-firms-failing-kuwaitisation-targets-1.103901116
+        verified: partial
+
+  oman:
+    name: Oman
+    scheme: Omanisation
+    authority: Ministry of Labour
+    nationals: [omani, omanis, omani national, omani nationals, omani citizen, omani citizens]
+    location_markers: [oman, muscat, sohar, salalah, nizwa, duqm, sur]
+    rules:
+      - id: om_restricted_professions
+        family: restricted professions
+        keywords: [human resources manager, hr manager, public relations, receptionist, secretary, tourist agent, sales representative,
+                   vehicle sales, data entry, driver, lifeguard, storekeeper, insurance sales]
+        level: high
+        note: "Ministerial Decision 235/2022 (207 titles) and 501/2024 (about 30 more, some phased in 2025-2027; programmers and computer operators reported from 1 Jan 2026) restrict professions to Omanis. Existing permits are not renewed."
+        as_of: "2026-12-18"
+        source: https://timesofoman.com/article/149373-ministry-of-labour-expands-list-of-professions-barred-for-expat-workers-in-oman
+      - id: om_one_omani
+        family: all establishments
+        keywords: []
+        level: note
+        note: "Since 2025 every establishment with a year of activity must employ at least one Omani."
+        as_of: "2026-12-18"
+        source: https://gulfnews.com/world/gulf/oman/over-245000-private-firms-in-oman-employ-no-citizens-labour-ministry-1.500118261
+        verified: partial
+
+  qatar:
+    name: Qatar
+    scheme: Qatarization
+    authority: Ministry of Labour
+    nationals: [qatari, qataris, qatari national, qatari nationals, qatari citizen, qatari citizens]
+    location_markers: [qatar, doha, lusail, al wakrah, ras laffan, mesaieed]
+    rules:
+      - id: qa_localization_law
+        family: private sector
+        keywords: []
+        level: note
+        note: "Law No. 12 of 2024 on localizing private-sector jobs (in force 2025) sets incentives and targets by sector; the 2024-2030 labour strategy aims to raise Qataris in the private and mixed sectors from 17% to 20%. No role-level percentages published."
+        as_of: "2026-12-18"
+        source: https://www.qna.org.qa/en/newsbulletins/2024-09/01/0065-ministry-of-labour-highlights-law-no-(12)-of-2024-on-job-nationalization-in-the-private-sector
+
+  bahrain:
+    name: Bahrain
+    scheme: Bahrainization
+    authority: Labour Market Regulatory Authority (LMRA)
+    nationals: [bahraini, bahrainis, bahraini national, bahraini nationals, bahraini citizen, bahraini citizens]
+    location_markers: [bahrain, manama, muharraq, riffa, isa town, seef, juffair]
+    rules:
+      - id: bh_sector_ratios
+        family: private sector
+        keywords: []
+        level: note
+        note: "Each sector has a Bahrainization ratio; employers may exceed their expatriate share by paying 'parallel Bahrainization' fees (BHD 500 per 2-year permit). Ratios are not published as a public table."
+        as_of: "2026-12-18"
+        source: https://lmra.gov.bh/en/faq/category/5

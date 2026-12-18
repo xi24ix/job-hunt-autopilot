@@ -1,7 +1,7 @@
 # Assisted external ATS
 
 For jobs whose "Apply" leads to an employer's applicant-tracking system (ATS) instead of an Easy Apply / Quick Apply
-form. Only in `apply` mode, in the user's own Chrome, after `JH gate <id>` passed (see `applying.md`).
+form. Only in `apply` mode, in the user's own Chrome, after `JH gate <id> --approved` passed (see `applying.md`).
 JH = `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/jh.py"`.
 
 ## Rules
@@ -16,7 +16,7 @@ JH = `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/jh.py"`.
    education). Parsers make mistakes: wrong dates, merged jobs, a title from one role on another, invented degrees.
 4. **Show a field diff, then stop before Submit** unless the user approved this job in this conversation (the apply
    go-ahead for the listed jobs counts) and the diff is clean or fixed. When in doubt, show the diff and wait.
-5. **No workarounds.** CAPTCHA, phone/SMS verification, identity checks or assessments → stop; `needs_you`.
+5. **No workarounds.** Social security, bank and card numbers are typed by the user only. CAPTCHA, phone/SMS verification, identity checks or assessments → stop; `needs_you`.
 
 ## Procedure
 1. Open the apply link. Identify the ATS from the URL (table below). If a login or sign-up wall appears → rule 1.
@@ -27,7 +27,8 @@ JH = `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/jh.py"`.
    `{"First Name": "...", "Last Name": "...", "Email": "...", "Phone": "...", "City": "...",
      "Work Experience": [{"title": "...", "company": "...", "start": "...", "end": "..."}],
      "Education": [{"school": "...", "degree": "...", "end": "..."}]}`
-4. `JH ats-diff <id> --json '<that json>'` → `mismatches` (parsed vs facts, with `fix`), `missing`, `unchecked`.
+4. `JH ats-diff <id> --json '<that json>'` (or `--json @<file>` when names contain apostrophes) → `mismatches` (parsed vs facts, with `fix`), `missing` (contact fields
+   and roles from your facts that the form does not list), `unchecked`.
    Exit code 2 = there are mismatches.
 5. Fix every mismatch in the form (edit the field to the `expected` value; delete work-history entries that are not
    in facts.yaml). Fill the remaining questions from the answer bank, logging each with `JH receipt-field` and

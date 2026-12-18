@@ -80,7 +80,7 @@ class Receipts(Base):
         import answers
         with db.connect() as c:
             jid = ready_job(c)
-        g = run('gate', jid)
+        g = run('gate', jid, '--approved')
         self.assertTrue(g['ok'], g)
         self.assertEqual(g['receipt']['status'], 'in_progress')
         d = TMP / g['receipt']['dir']

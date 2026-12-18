@@ -20,21 +20,46 @@ TEMPLATES = PLUGIN_ROOT / 'templates'
 POINTER = Path.home() / '.job-hunt' / 'home'
 
 
-def home() -> Path:
+def clean(s) -> Path:
+    """A path as people paste it: surrounding quotes and spaces dropped, ~ and $VARS expanded."""
+    return Path(os.path.expandvars(str(s).strip().strip('"\'').strip())).expanduser()
+
+
+def configured():
+    """The folder the user chose ($JOB_HUNT_HOME or the pointer file), or None when only the default applies."""
     env = os.environ.get('JOB_HUNT_HOME')
-    if env:
-        return Path(env).expanduser()
-    if POINTER.exists():
-        p = POINTER.read_text().strip()
-        if p:
-            return Path(p).expanduser()
-    return Path.home() / 'JobHunt'
+    if env and env.strip():
+        return clean(env)
+    try:
+        p = POINTER.read_text(encoding='utf-8-sig').strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return clean(p) if p else None
+
+
+def home() -> Path:
+    return configured() or Path.home() / 'JobHunt'
+
+
+def home_problem():
+    """None when the data folder can be used, else one plain sentence with the next step (drive unplugged, folder moved,
+    never set up). Check it before writing: otherwise a missing folder would be silently recreated empty."""
+    h = home()
+    try:
+        if h.is_dir():
+            return None
+    except OSError:
+        pass
+    if configured():
+        return (f'Your job-hunt folder was not found: {h}. If it is on an external or network drive, connect the drive and '
+                'try again. If you moved the folder, run /job-hunt:setup and give its new location.')
+    return 'Job Hunt is not set up yet: there is no data folder. Run /job-hunt:setup.'
 
 
 def set_home(path) -> Path:
-    p = Path(path).expanduser().resolve()
+    p = clean(path).resolve()
     POINTER.parent.mkdir(parents=True, exist_ok=True)
-    POINTER.write_text(str(p))
+    POINTER.write_text(str(p), encoding='utf-8')
     return p
 
 

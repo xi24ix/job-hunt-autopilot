@@ -94,7 +94,8 @@ class Edit(Base):
         self.assertEqual(p['caps']['per_day_total'], 16)
         self.assertEqual(p['locations']['remote_blocking_markers'], ['us only', 'usa only', 'canada only'])  # lowercased
         self.assertEqual(p['role_families'][1]['queries'], ['AI engineer', 'LLM'])
-        self.assertEqual(p['role_families'][1]['variant'], 'AI')
+        self.assertEqual(p['role_families'][1]['variant'], 'PM')            # the family's other fields stay
+        self.assertEqual(p['role_families'][1]['label'], 'AI Engineering & AI Products')
         self.assertFalse(p['platforms']['gulftalent']['enabled'])
         self.assertEqual(p['platform_order'], ['bayt', 'linkedin'])
         # lines that were not edited are byte for byte the same
@@ -155,9 +156,11 @@ class Validation(Base):
         r = self.s.apply({'caps.per_platform_per_day.linkedin': 25, 'caps.per_day_total': 30})
         self.assertTrue(r['ok'], r)
         self.assertTrue(any('LinkedIn' in w and '20' in w for w in r['warnings']), r)
-        r = self.s.apply({'salary_floor.remote.currency': 'JPY'})
+        r = self.s.apply({'salary_floor.remote.currency': 'THB'})          # a currency the salary reader does not know
         self.assertTrue(r['ok'])
-        self.assertTrue(any('JPY' in w for w in r['warnings']))
+        self.assertTrue(any('THB' in w for w in r['warnings']))
+        r = self.s.apply({'salary_floor.remote.currency': 'JPY'})          # known since the reader covers more currencies
+        self.assertFalse(any('JPY' in w for w in r['warnings']))
 
     def test_stale_version_refused(self):
         r = self.s.apply({'caps.per_day_total': 12}, profile_version='000000000000')

@@ -12,7 +12,9 @@ The older `outcome` field keeps working both ways:
     and the follow-up / interview-prep hooks see the change;
   * a job whose outcome was recorded later than its stage (`jh.py outcome`, the dashboard's outcome action) shows the
     stage that outcome means (no_response/received -> applied, assessment -> screening, interview, offer, rejected).
-Every stage change logs an event `stage` {from, to, note}. When the outcome changes, or the job moves into `interview`,
+Every stage change logs an event `stage` {from, to, note}. Moving a job straight back within a day (the dashboard's Undo,
+or a wrong click corrected) is an undo: the old stage date, outcome and next step come back, so "days in stage" and the
+no-reply suggestion count as if the move never happened. When the outcome changes, or the job moves into `interview`,
 the features' `after_outcome(job_id, outcome)` hooks run (after commit).
 
 Interviews (table `interviews`): one row per round: kind phone|video|onsite|take_home|other, at (ISO date/time),
@@ -44,6 +46,7 @@ STAGE_OUTCOMES = {'applied': ('no_response', 'received'), 'screening': ('assessm
                   'final': ('interview',), 'offer': ('offer',), 'accepted': ('offer',), 'rejected': ('rejected',),
                   'withdrawn': None, 'ghosted': ('no_response', 'received')}
 GHOST_DAYS = 30
+UNDO_HOURS = 24          # moving back to where the last move came from, this soon after it, undoes that move
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS interviews(
@@ -133,7 +136,7 @@ def ghost_days():
 def effective(j):
     """(stage, since) for a job row: the stored stage, unless an outcome recorded later means something else."""
     st, sa, oc, oa = j.get('stage'), j.get('stage_at'), j.get('outcome'), j.get('outcome_at')
-    if st and (not oa or not sa or sa >= oa or oc in (STAGE_OUTCOMES.get(st) or ())):
+    if st and (not oa or not sa or (parse_at(sa) or _now()) >= (parse_at(oa) or _now()) or oc in (STAGE_OUTCOMES.get(st) or ())):
         return st, sa or j.get('applied_at')
     if oc in OUTCOME_TO_STAGE:
         s = OUTCOME_TO_STAGE[oc]
@@ -145,12 +148,39 @@ def effective(j):
 
 # ---------- stage moves ----------
 
+def _undoes(c, jid, j, prev, stage):
+    """The stored state before the last move, when moving prev -> stage simply takes that move back; else None."""
+    moves = []                           # moves that still stand: an undo takes the one before it off the list
+    for r in c.execute("SELECT ts, detail FROM events WHERE job_id=? AND kind='stage' ORDER BY id", (jid,)):
+        try:
+            d = json.loads(r['detail'] or '{}')
+        except ValueError:
+            d = {}
+        if d.get('undo'):
+            moves = moves[:-1]
+        else:
+            moves.append((r['ts'], d))
+    ts, d = moves[-1] if moves else (None, {})
+    if 'was' not in d or (d.get('from'), d.get('to')) != (stage, prev):
+        return None
+    if j.get('stage') != prev or _now() - parse_at(ts) > dt.timedelta(hours=UNDO_HOURS):
+        return None
+    if j.get('outcome') != d['was'].get('outcome') and j.get('outcome') != d.get('outcome'):
+        return None                      # an outcome was recorded since: that is news, not an undo
+    return d['was']
+
+
+def _after_change(jid, outcome):
+    import features   # e.g. follow-ups (thank-you note), interview prep pack
+    return features.after_outcome(jid, outcome)
+
+
 def set_stage(jid, stage, note=None, next_step=None, next_step_at=None, contact=None):
     """Move a job to a stage. Sets the matching outcome, logs a `stage` event, runs after_outcome hooks after commit."""
     stage = norm_stage(stage)
     with db.connect() as c:
         j = db.get(c, jid)
-        prev, _ = effective(j)
+        prev, since = effective(j)
         fields = {}
         if next_step is not None:
             fields['next_step'] = next_step.strip() or None
@@ -163,6 +193,20 @@ def set_stage(jid, stage, note=None, next_step=None, next_step_at=None, contact=
                 db.set_fields(c, jid, **fields)
             return {'ok': True, 'id': jid, 'stage': stage, 'unchanged': True}
         t = db.now()
+        was = _undoes(c, jid, j, prev, stage)
+        if was is not None:
+            for k in ('next_step', 'next_step_at'):
+                if k not in fields and not j.get(k) and was.get(k):
+                    fields[k] = was[k]
+            c.execute('UPDATE jobs SET outcome=?, outcome_at=? WHERE id=?', (was.get('outcome'), was.get('outcome_at'), jid))
+            db.set_fields(c, jid, stage=stage, stage_at=was.get('since') or t, **fields)
+            db.event(c, jid, 'stage', {'from': prev, 'to': stage, 'undo': True, **({'note': note} if note else {})})
+            _refresh_next(c, jid)
+    if was is not None:
+        hooks = _after_change(jid, was.get('outcome') or 'no_response') if was.get('outcome') != j.get('outcome') else _followups(jid)
+        return {'ok': True, 'id': jid, 'from': prev, 'stage': stage, 'outcome': was.get('outcome'), 'undone': True,
+                **({'hooks': hooks} if hooks else {})}
+    with db.connect() as c:
         fields.update(stage=stage, stage_at=t)
         if stage in CLOSED and next_step_at is None:
             fields.update(next_step=fields.get('next_step'), next_step_at=None)
@@ -173,17 +217,30 @@ def set_stage(jid, stage, note=None, next_step=None, next_step_at=None, contact=
             fields.update(outcome=new_outcome, outcome_at=t)
         db.set_fields(c, jid, **fields)
         db.event(c, jid, 'stage', {'from': prev, 'to': stage, **({'note': note} if note else {}),
-                                   **({'outcome': new_outcome} if new_outcome else {})})
+                                   **({'outcome': new_outcome} if new_outcome else {}),
+                                   'was': {'since': since, **{k: j.get(k) for k in ('outcome', 'outcome_at', 'next_step',
+                                                                                    'next_step_at') if j.get(k)}}})
         status = j['status']
     res = {'ok': True, 'id': jid, 'from': prev, 'stage': stage, 'outcome': new_outcome or j.get('outcome')}
     if status != 'applied':
         res['note'] = f'job status is {status}, not applied; it still shows on the board'
     if new_outcome or (stage == 'interview' and prev != 'interview'):
-        import features   # e.g. follow-ups (thank-you note), interview prep pack
-        hooks = features.after_outcome(jid, new_outcome or 'interview')
-        if hooks:
-            res['hooks'] = hooks
+        hooks = _after_change(jid, new_outcome or 'interview')
+    else:
+        hooks = _followups(jid)          # e.g. withdrawn keeps the outcome, but its reminders must stop
+    if hooks:
+        res['hooks'] = hooks
     return res
+
+
+def _followups(jid):
+    """Re-plan this job's follow-ups after a change that is not an outcome. Never breaks the change itself."""
+    try:
+        from features import followups
+        r = followups.refresh(jid)
+        return {'followups': r} if r.get('created') or r.get('dismissed') else None
+    except Exception as ex:
+        return {'followups': {'error': f'{type(ex).__name__}: {ex}'}}
 
 
 def set_next(jid, next_step=None, next_step_at=None, contact=None):
@@ -236,13 +293,14 @@ def _check_interview(f):
     return f
 
 
-def _refresh_next(c, jid):
-    """The earliest upcoming pending interview becomes next_step/next_step_at, unless the user set another next step."""
+def _refresh_next(c, jid, old_at=None):
+    """The earliest upcoming pending interview becomes next_step/next_step_at, unless the user set another next step.
+    old_at: the date an interview just moved away from."""
     j = db.get(c, jid)
     rows = [dict(r) for r in c.execute("SELECT * FROM interviews WHERE job_id=? AND result='pending'", (jid,))]
     now = _now()
     up = sorted((r for r in rows if (p := parse_at(r['at'], end_of_day=True)) and p >= now), key=lambda r: parse_at(r['at']))
-    ours = {r['at'] for r in c.execute('SELECT at FROM interviews WHERE job_id=?', (jid,)) if r['at']}
+    ours = {r['at'] for r in c.execute('SELECT at FROM interviews WHERE job_id=?', (jid,)) if r['at']} | ({old_at} if old_at else set())
     manual = j.get('next_step_at') and j['next_step_at'] not in ours and (parse_at(j['next_step_at'], True) or now) >= now
     if manual:
         return
@@ -273,6 +331,7 @@ def add_interview(jid, at, kind='other', with_whom=None, round=None, notes=None,
         _refresh_next(c, jid)
         row = _irow(c.execute('SELECT * FROM interviews WHERE id=?', (iid,)).fetchone())
         stage, _ = effective(j)
+    _followups(jid)
     res = {'ok': True, 'interview': row}
     if stage in ('applied', 'screening', None):
         res['suggested_stage'] = 'interview' if f['kind'] in ('video', 'onsite', 'take_home') or stage == 'screening' else 'screening'
@@ -294,8 +353,9 @@ def update_interview(iid, **kw):
         c.execute(f"UPDATE interviews SET {','.join(f'{k}=?' for k in f)} WHERE id=?", (*f.values(), int(iid)))
         db.event(c, r['job_id'], 'interview', {'action': 'updated', 'interview_id': int(iid),
                                                **{k: v for k, v in f.items() if k in ('at', 'kind', 'result', 'round')}})
-        _refresh_next(c, r['job_id'])
+        _refresh_next(c, r['job_id'], r['at'])
         row = _irow(c.execute('SELECT * FROM interviews WHERE id=?', (int(iid),)).fetchone())
+    _followups(r['job_id'])
     return {'ok': True, 'interview': row}
 
 
@@ -310,6 +370,7 @@ def delete_interview(iid):
         if j.get('next_step_at') and j['next_step_at'] == r['at']:
             db.set_fields(c, r['job_id'], next_step=None, next_step_at=None)
         _refresh_next(c, r['job_id'])
+    _followups(r['job_id'])
     return {'ok': True, 'deleted': int(iid)}
 
 

@@ -1,5 +1,7 @@
 # Search rules for the job-hunt plugin. /job-hunt:setup fills this with you; edit any time.
-# A fuller real-world example: examples/profile-kuwait-gulf.yaml in the plugin.
+# The example values are for a product manager in Dubai. Lines marked CHANGE must become yours; delete the word CHANGE
+# once a value is right (saving it on the dashboard's Settings page does that for you). Ready-made starting points for
+# other countries: the examples/ folder in the plugin.
 
 candidate:
   base_city: Dubai               # CHANGE
@@ -62,7 +64,7 @@ salary_floor:                    # compared only when a post states salary in th
 
 locations:
   onsite_hybrid_allowed: [Dubai, Abu Dhabi, United Arab Emirates]   # CHANGE: places you accept onsite/hybrid
-  remote_allowed_markers:        # a remote job passes if its LOCATION field has one of these
+  remote_allowed_markers:        # CHANGE: your regions; a remote job passes if its LOCATION field has one of these
     - worldwide
     - anywhere
     - global
@@ -91,7 +93,7 @@ locations:
     - eu only
     - india only
 
-hard_reject_phrases:             # rejected if found in title/description (lowercase)
+hard_reject_phrases:             # CHANGE: for your country; rejected if found in title/description (lowercase)
   - "nationality: emirati"      # e.g. nationality-restricted posts; adapt to your country
   - uae nationals only
   - emiratis only
@@ -102,7 +104,7 @@ blacklist_companies: []
 
 # Role families in priority order (1 = highest). variant = a variant name in facts.yaml.
 # queries = keywords searched with each platform's "past 24 hours" filter.
-role_families:
+role_families:                   # CHANGE: the kinds of jobs you want
   - key: product
     priority: 1
     variant: PM
@@ -111,7 +113,7 @@ role_families:
 
 remote_families: [product]       # families also searched as remote roles
 
-platforms:
+platforms:                       # CHANGE: the job sites for your country (the addresses below are for the UAE)
   linkedin:
     enabled: true
     onsite_search: "https://www.linkedin.com/jobs/search/?keywords={q}&location={location}&f_TPR=r86400&sortBy=DD"

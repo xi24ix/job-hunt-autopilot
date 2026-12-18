@@ -1,8 +1,9 @@
 """SQLite store for the job-hunt autopilot. Stdlib only."""
-import sqlite3, json, os, re, datetime as dt, unicodedata
+import sqlite3, hashlib, json, os, re, datetime as dt, unicodedata
 from pathlib import Path
 
 import paths
+import places
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS jobs(
@@ -150,25 +151,106 @@ _SENIOR = re.compile(r'\b(sr|senior|jr|junior|lead|principal|head|chief|i{1,3}|i
 
 
 def norm(s):
-    s = unicodedata.normalize('NFKD', s or '').encode('ascii', 'ignore').decode().lower()
-    s = re.sub(r'[^a-z0-9 ]+', ' ', s)
-    return re.sub(r'\s+', ' ', s).strip()
+    """Lowercase words without accents or punctuation. Arabic, Chinese, Cyrillic ... letters are kept."""
+    s = unicodedata.normalize('NFKD', s or '')
+    s = ''.join(ch for ch in s if not unicodedata.combining(ch)).lower().replace('ß', 'ss').replace('ł', 'l').replace('ø', 'o')
+    return re.sub(r'\s+', ' ', re.sub(r'[\W_]+', ' ', s)).strip()
 
 
 def norm_company(s):
     s = re.sub(r'\b(?:[A-Za-z]\.){2,}', lambda m: m.group(0).replace('.', ''), s or '')   # W.L.L. -> WLL, K.S.C.C. -> KSCC
-    return re.sub(r'\s+', ' ', _SUFFIX.sub(' ', norm(s))).strip()
+    n = norm(s)
+    return re.sub(r'\s+', ' ', _SUFFIX.sub(' ', n)).strip() or n      # "The Group" keeps its name
+
+
+_UNNAMED = re.compile(r'(?:company |employer |client )?(?:name )?(?:confidential|undisclosed|anonymous|not (?:disclosed|specified|mentioned)|unknown|'
+                      r'hidden|private|n a|na|none)(?: (?:company|employer|client|careers|recruiter|advertiser|jobs))?|'
+                      r'(?:a )?leading company|company|employer|client|hiring company', re.I)
+
+
+def unnamed_company(s):
+    """True for "Confidential", "?", "Undisclosed employer": many different employers share that name."""
+    return not norm(s) or bool(_UNNAMED.fullmatch(norm(s)))
+
+
+def clean_title(title):
+    """norm() for job titles: keeps C++ / C# / .NET apart, joins front-end/frontend, drops (m/w/d) and similar tags."""
+    t = re.sub(r'\bc\s?\+\+', 'cpp', title or '', flags=re.I)
+    t = re.sub(r'\bc#', 'csharp', t, flags=re.I)
+    t = re.sub(r'(?<!\w)\.net\b', 'dotnet', t, flags=re.I)
+    t = re.sub(r'[(\[]?\b[mwfdhvx]\s?[/|]\s?[mwfdhvx](?:\s?[/|]\s?[mwfdhvx*]+)*\b[)\]]?|\ball\s+genders\b|\bgn\b(?=\W*$)', ' ', t, flags=re.I)
+    t = norm(t)
+    t = re.sub(r'\b(front|back) end\b', r'\1end', t)
+    return re.sub(r'\bfull stack\b', 'fullstack', t)
+
+
+_LEVELS = [('junior', r'junior|jr|entry level|graduate|trainee|intern'), ('mid', r'mid level|mid|intermediate'), ('senior', r'senior|sr|snr'),
+           ('lead', r'lead|team lead'), ('staff', r'staff'), ('principal', r'principal'), ('head', r'head|director|vp|vice president|chief'),
+           ('1', r'i|level 1|l1'), ('2', r'ii|2|level 2|l2'), ('3', r'iii|3|level 3|l3'), ('4', r'iv|4|level 4|l4')]
+
+
+def title_levels(title):
+    """{'senior'} for "Sr. Product Manager", {'2'} for "Data Analyst II"."""
+    t = clean_title(title)
+    return {k for k, rx in _LEVELS if re.search(rf'\b(?:{rx})\b', t)}
 
 
 def dedup_key(title, company, location=''):
-    t = re.sub(r'\s+', ' ', _SENIOR.sub(' ', norm(title))).strip()
-    city = norm(location).split(' ')[0] if location else ''
-    return f'{norm_company(company)}|{t}|{city}'
+    t = re.sub(r'\s+', ' ', _SENIOR.sub(' ', clean_title(title))).strip()
+    lv = '+'.join(sorted(title_levels(title)))
+    return f'{norm_company(company)}|{t}{" [" + lv + "]" if lv else ""}|{places.key(location) if location else ""}'
+
+
+def text_similarity(a, b):
+    """Share of 3-word phrases of the shorter description that also appear in the other one; None when either is too
+    short (or in another alphabet) to compare."""
+    wa, wb = norm(a).split(), norm(b).split()
+    if len(wa) < 30 or len(wb) < 30:
+        return None
+    latin = [sum(w.isascii() for w in x) / len(x) > 0.5 for x in (wa, wb)]
+    if latin[0] != latin[1]:
+        return None
+    A, B = ({tuple(x[i:i + 3]) for i in range(len(x) - 2)} for x in (wa, wb))
+    return len(A & B) / min(len(A), len(B))
+
+
+def different_posting(a, b):
+    """Same title, employer and place, but clearly another job (another team's text, or two unnamed employers)?"""
+    sim = text_similarity(a.get('description'), b.get('description'))
+    if unnamed_company(a.get('company')) or unnamed_company(b.get('company')):
+        return sim is None or sim < 0.6
+    return sim is not None and sim < (0.6 if a.get('platform') == b.get('platform') else 0.3)
+
+
+_TRACK = re.compile(r'(?:^|&)(?:utm_[a-z]+|trk\w*|ref(?:id|erer|errer)?|src|source|gclid|fbclid|mc_[a-z]+|lipi|trackingid|position|pagenum)=[^&]*', re.I)
+
+
+def job_id(platform, native_id, url):
+    """platform:native_id, else a readable id from the link (a hash is added when the link is cut, so two long links
+    that end the same never become one job)."""
+    if native_id:
+        return f'{platform}:{native_id}'
+    base, _, query = str(url).partition('?')
+    query = _TRACK.sub('', query.split('#')[0]).strip('&')
+    n = norm(base + (' ' + query if query else ''))
+    if len(n) > 60:
+        n = n[-51:].strip() + ' ' + hashlib.sha1(n.encode()).hexdigest()[:8]
+    return f'{platform}:{n}'
 
 
 def event(c, job_id, kind, detail=None):
     c.execute('INSERT INTO events(job_id,ts,kind,detail) VALUES(?,?,?,?)',
               (job_id, now(), kind, json.dumps(detail, ensure_ascii=False) if detail is not None else None))
+
+
+def _work_mode(m):
+    """'On-site' -> onsite, 'Remote' -> remote, 'fully remote' -> remote; anything else -> unknown."""
+    m = str(m or '').strip().lower()
+    if 'hybrid' in m:
+        return 'hybrid'
+    if 'remote' in m or m in ('wfh', 'telecommute', 'work from home'):
+        return 'remote'
+    return 'onsite' if re.fullmatch(r'on[- ]?site|in[- ]?(?:office|person)', m) else 'unknown'
 
 
 def upsert_job(c, j):
@@ -177,20 +259,26 @@ def upsert_job(c, j):
     miss = [k for k in need if not j.get(k)]
     if miss:
         raise ValueError(f'missing fields {miss}')
-    jid = j.get('id') or f"{j['platform']}:{j.get('native_id') or norm(j['url'])[-60:]}"
-    if c.execute('SELECT 1 FROM jobs WHERE id=?', (jid,)).fetchone():
-        return jid, False
+    j = {**j, 'work_mode': _work_mode(j.get('work_mode'))}
+    jid = j.get('id') or job_id(j['platform'], j.get('native_id'), j['url'])
+    have = c.execute('SELECT id FROM jobs WHERE id=?', (jid,)).fetchone()
+    if not have and not j.get('native_id'):      # no board id: the link decides
+        have = c.execute('SELECT id FROM jobs WHERE platform=? AND url=?', (j['platform'], j['url'])).fetchone()
+    if have:
+        return have[0], False
     key = dedup_key(j['title'], j['company'], j.get('location', ''))
-    dup = c.execute("SELECT id FROM jobs WHERE dedup_key=? AND id<>?", (key, jid)).fetchone()
+    dup = next((r for r in c.execute("SELECT id,platform,company,description FROM jobs WHERE dedup_key=? AND id<>? "
+                                     "ORDER BY status='duplicate', found_at, id", (key, jid))
+                if not different_posting(j, dict(r))), None)
     t = now()
     c.execute('''INSERT INTO jobs(id,platform,url,apply_url,apply_type,title,company,location,work_mode,posted_at,found_at,
                  salary_text,description,dedup_key,status,status_reason,updated_at)
                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-              (jid, j['platform'], j['url'], j.get('apply_url'), j.get('apply_type', 'unknown'), j['title'].strip(),
-               j['company'].strip(), j.get('location'), j.get('work_mode', 'unknown'), j.get('posted_at'), t,
+              (jid, j['platform'], j['url'], j.get('apply_url'), j.get('apply_type') or 'unknown', j['title'].strip(),
+               j['company'].strip(), j.get('location'), j['work_mode'], j.get('posted_at'), t,
                j.get('salary_text'), j.get('description'), key,
                'duplicate' if dup else 'new', f'same as {dup[0]}' if dup else None, t))
-    if j['platform'] == 'manual':
+    if j['platform'] == 'manual' or j.get('source') == 'manual':      # the user gave us this job themselves
         c.execute("UPDATE jobs SET source='manual' WHERE id=?", (jid,))
     event(c, jid, 'found', {'platform': j['platform']})
     return jid, True

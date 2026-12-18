@@ -1,11 +1,11 @@
 """Salary sanity check, and the "expected salary" answer for application forms.
 
-normalize('<salary text>') -> {min, max, currency, period, monthly_min, monthly_max}: currencies and the highest amount
-per month use rules._salary_monthly / rules.CURRENCIES (the hard filter's parser and currency table); this adds ranges
-(lowest amount), hour/day/week periods, yearly pay posted without a period, and Indian lakh/crore ("12-18 LPA").
+normalize('<salary text>') -> {min, max, currency, period, monthly_min, monthly_max, ...}, read by rules.parse_salary, the same
+parser as the hard filter: hour/day/week/month/year, "60-80k", lakh/crore, "70.000 €", C$/A$/S$ ...; period_assumed,
+currency_assumed (a bare "$" with no clear country) and open_top ("from ...", basic pay plus allowances) mark guesses.
 check(job, profile) -> salary_check:
   below_floor   the top of the posted range is under your floor (profile.yaml salary_floor, onsite or remote)
-  near_floor    the top of the range is within 10% above your floor
+  near_floor    the top of the range is within 10% above your floor, or lower but open-ended or in an unclear currency
   above_market  the bottom of the range is at or above the high end of your benchmark (profile.yaml salary_benchmarks)
   ok            everything else that could be compared
   unknown       no salary posted, or nothing to compare it with in the same currency
@@ -33,67 +33,19 @@ import db, paths, rules
 
 COLUMNS = {'jobs': {'salary_check': 'TEXT', 'salary_note': 'TEXT'}}
 NEAR = 1.10
-# Rough units of USD per 1 unit of currency (Dec 2026), only to compare across currencies; notes say "approx.".
-FX = {'USD': 1.0, 'KWD': 3.25, 'BHD': 2.65, 'OMR': 2.6, 'AED': 0.272, 'SAR': 0.267, 'QAR': 0.275, 'EUR': 1.08,
-      'GBP': 1.27, 'INR': 0.012, 'AUD': 0.66, 'SGD': 0.75}
-PERIOD = [('year', r'per\s+(?:year|annum)|a\s+year|/\s*(?:yr|year|annum)|\bannual|\bannum\b|\byearly\b|\bp\.?\s?a\.?(?![a-z])|\blpa\b|\bctc\b'),
-          ('hour', r'per\s+hour|an\s+hour|/\s*(?:hr|hour)\b|\bhourly\b|\bph\b'),
-          ('day', r'per\s+day|a\s+day|/\s*day\b|\bdaily\b'), ('week', r'per\s+week|a\s+week|/\s*week\b|\bweekly\b'),
-          ('month', r'month|/\s*mo\b|\bpm\b|p\.m\.')]
-# No period stated: amounts at or above this are read as yearly (UK/EU/US/AU/SG/India post yearly pay; Gulf posts monthly).
-YEARLY_FROM = {'USD': 20000, 'GBP': 15000, 'EUR': 15000, 'AUD': 25000, 'SGD': 30000, 'INR': 600000}
-TO_MONTH = {'year': 1 / 12, 'hour': 160, 'day': 22, 'week': 4.33, 'month': 1}
+FX = rules.FX        # rough rates, only to compare across currencies; notes say "approx."
 BANDS = ('below_floor', 'near_floor', 'ok', 'above_market', 'unknown')
 
 
-def _expand(text):
-    """'12-18 LPA' -> '1200000-1800000 LPA INR'; '1.2 crore' -> '12000000'."""
-    t = text
-    if re.search(r'€|\beur\b', t, re.I):   # German/Dutch thousands: 70.000 -> 70000
-        t = re.sub(r'(?<=\d)\.(?=\d{3}(?!\d))', '', t)
-    indian = bool(re.search(r'\b(?:lakhs?|lacs?|lpa|crores?|cr)\b', t, re.I))
-
-    def lakh(m):
-        return str(int(float(m.group(1)) * 100000))
-    t = re.sub(r'(\d+(?:\.\d+)?)\s*(?=(?:-|to)\s*\d+(?:\.\d+)?\s*(?:lakhs?|lacs?|lpa)\b)', lambda m: lakh(m) + ' ', t, flags=re.I)
-    t = re.sub(r'(\d+(?:\.\d+)?)\s*(?:lakhs?|lacs?)\b', lambda m: lakh(m), t, flags=re.I)
-    t = re.sub(r'(\d+(?:\.\d+)?)\s*(?=lpa\b)', lambda m: lakh(m) + ' ', t, flags=re.I)
-    t = re.sub(r'(\d+(?:\.\d+)?)\s*(?:crores?|cr)\b', lambda m: str(int(float(m.group(1)) * 10000000)), t, flags=re.I)
-    if (indian or re.search(r'\brs\.?\s*\d', t, re.I)) and not re.search(r'inr|₹|rupee', t, re.I):
-        t += ' INR'
-    return t
-
-
-def _currency(low):
-    return next((code for code, pat in rules.CURRENCIES if re.search(pat, low)), None)
-
-
-def normalize(text):
-    if not text or not str(text).strip():
+def normalize(text, country=None):
+    """rules.parse_salary (shared with the salary floor filter) as a plain dict, or None. country: a places.py key."""
+    s = rules.parse_salary(text, country)
+    if not s:
         return None
-    t = _expand(str(text))
-    low = t.lower().replace(',', '')
-    period = next((p for p, rx in PERIOD if re.search(rx, low)), None)
-    top, cur = rules._salary_monthly(t)          # the hard filter's parser: currency (and amount for month/year posts)
-    cur = cur or _currency(low)
-    if not cur:
-        return None
-    least = 5 if period in ('hour', 'day') else 100
-    nums = [float(n) * (1000 if k else 1) for n, k in re.findall(r'(\d+(?:\.\d+)?)\s*(k)?\b', low)]
-    nums = [n for n in nums if n >= least]
-    if not nums:
-        return None
-    hi_raw, lo_raw = max(nums), min(nums)
-    if lo_raw < hi_raw / 4:    # a lone small number is not part of the range ("5 years, AED 20,000")
-        lo_raw = hi_raw
-    assumed = False
-    if period is None:
-        period, assumed = ('year', True) if hi_raw >= YEARLY_FROM.get(cur, float('inf')) else ('month', False)
-    f = TO_MONTH[period]
-    out = {'text': str(text).strip(), 'currency': cur, 'period': period, 'min': lo_raw, 'max': hi_raw,
-           'monthly_min': round(lo_raw * f), 'monthly_max': round(hi_raw * f)}
-    if assumed:
-        out['period_assumed'] = True
+    out = {k: s[k] for k in ('text', 'currency', 'period', 'min', 'max', 'monthly_min', 'monthly_max')}
+    for k in ('period_assumed', 'currency_assumed', 'open_top'):
+        if s[k]:
+            out[k] = True
     return out
 
 
@@ -106,7 +58,7 @@ def _convert(amount, cur, to):
 
 
 def _is_remote(job):
-    return (job.get('work_mode') == 'remote') or 'remote' in (job.get('location') or '').lower()
+    return rules.is_remote(job)
 
 
 def benchmark(prof, family=None):
@@ -120,11 +72,12 @@ def benchmark(prof, family=None):
 def check(job, prof=None):
     """-> {'salary_check', 'salary_note', 'salary': normalize(...) | None}."""
     p = prof or rules.profile()
-    s = normalize(job.get('salary_text'))
-    if not s:
-        # a salary mentioned in the description (first match only)
-        m = re.search(r'(?:salary|pay|compensation|package)[^.\n]{0,80}', job.get('description') or '', re.I)
-        s = normalize(m.group(0)) if m else None
+    country = rules.job_country(job)
+    s = normalize(job.get('salary_text'), country)
+    if not s:          # a salary mentioned in the description
+        for m in re.finditer(r'\b(?:salary|pay|compensation|package|rate)\b[^\n]{0,90}', job.get('description') or '', re.I):
+            if (s := normalize(m.group(0), country)):
+                break
     if not s:
         return {'salary_check': 'unknown', 'salary_note': 'no salary posted', 'salary': None}
     cur = s['currency']
@@ -135,7 +88,13 @@ def check(job, prof=None):
         top, approx = _convert(s['monthly_max'], cur, fcur)
         if top is not None:
             a = ' approx.' if approx else ''
-            if top < float(fmon):
+            if s.get('currency_assumed'):
+                a = ' (assuming US dollars)'
+            if top < float(fmon) and (s.get('open_top') or s.get('currency_assumed')):
+                band = 'near_floor'
+                notes.append(f"posted pay ~{round(top):,} {fcur}/month{a} is below your floor {float(fmon):,.0f} {fcur}, but "
+                             + ('the total may be higher (starting figure or basic pay)' if s.get('open_top') else 'the currency is not clear'))
+            elif top < float(fmon):
                 band = 'below_floor'
                 notes.append(f"top of range ~{round(top):,} {fcur}/month{a} is below your floor {float(fmon):,.0f} {fcur}")
             elif top < float(fmon) * NEAR:

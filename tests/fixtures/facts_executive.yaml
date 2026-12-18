@@ -1,0 +1,153 @@
+# Fictional test data: a 25-year executive.
+schema: 1
+person:
+  name: Willem van der Sample
+  headline: Chief Operating Officer
+  contact:
+  - text: Rotterdam, Netherlands
+  - text: +31 10 000 0000
+    url: tel:+31100000000
+  - text: willem.sample@example.com
+    url: mailto:willem.sample@example.com
+  - text: linkedin.com/in/willem-sample
+    url: https://www.linkedin.com/in/willem-sample
+jobs:
+- id: meridian
+  title: Chief Operating Officer
+  company: Meridian Example Logistics
+  location: Rotterdam, Netherlands
+  start: Jan 2019
+  end: Present
+  bullets:
+    b1: Lead operations, procurement and customer service for a logistics group with 3,200 employees in 7 countries.
+    b2: Raised operating margin from 6% to 9.5% over three years by closing two loss-making depots and renegotiating carrier
+      contracts.
+    b3: Delivered a $2M automation programme at the Rotterdam hub on time and within budget.
+    b4: Report to the board every quarter on safety, service and cost.
+    b5: Built a succession plan covering the top 40 leadership roles.
+    b6: Reduced lost-time injuries by half through a site-led safety programme.
+- id: halden
+  title: Vice President, Operations
+  company: Halden Sample Foods
+  location: Amsterdam, Netherlands
+  start: Mar 2013
+  end: Dec 2018
+  bullets:
+    b1: Ran 11 factories and 4 distribution centres with an annual budget of 180 million euros.
+    b2: Led the integration of two acquired companies, moving 900 employees onto shared processes.
+    b3: Cut food waste 24% with daily line reviews and better demand planning.
+    b4: Negotiated multi-year agreements with 5 trade unions without a strike.
+    b5: Introduced SAP S/4HANA for planning and inventory across all factories.
+- id: orbit
+  title: Operations Director
+  company: Orbit Demo Retail Group
+  location: Brussels, Belgium
+  start: Jun 2008
+  end: Feb 2013
+  bullets:
+    b1: Managed store operations and logistics for 220 stores.
+    b2: Opened 34 stores in four years, each on schedule.
+    b3: Set up the first central returns centre, shortening refunds from 12 days to 4.
+    b4: Coached 9 regional managers, of whom 3 were promoted to director.
+- id: pallet
+  title: Regional Operations Manager
+  company: Pallet & Co (sample)
+  location: Antwerp, Belgium
+  start: Apr 2004
+  end: May 2008
+  bullets:
+    b1: Ran 6 regional warehouses with 310 staff.
+    b2: Introduced weekly cycle counts, raising stock accuracy to 99.1%.
+    b3: Standardised shift handovers across all sites.
+- id: depot
+  title: Warehouse Supervisor
+  company: Depot Example
+  location: Ghent, Belgium
+  start: Sep 2001
+  end: Mar 2004
+  bullets:
+    b1: Supervised a night shift of 25 pickers and drivers.
+    b2: Trained new staff on forklift safety.
+    b3: Planned daily loading for 60 trucks.
+education:
+- degree: Executive MBA
+  school: Example Business School
+  start: '2010'
+  end: '2012'
+- degree: Master of Science in Industrial Engineering
+  school: Sample University of Technology
+  start: '1996'
+  end: '2001'
+certifications:
+- Lean Six Sigma Black Belt, 2009
+- Certified Supply Chain Professional (CSCP), 2006
+publications:
+- title: Running safe warehouses
+  url: journal.example.com/safe-warehouses
+languages: Dutch (native), English (fluent), French (fluent), German (professional)
+skills:
+  ops:
+    name: Operations
+    items:
+    - Operations strategy
+    - Supply chain management
+    - Procurement
+    - Lean
+    - Health and safety
+    - S&OP
+    - P&L responsibility
+  lead:
+    name: Leadership
+    items:
+    - Board reporting
+    - Change management
+    - Mergers and acquisitions
+    - Union negotiations
+    - Succession planning
+  sys:
+    name: Systems
+    items:
+    - SAP S/4HANA
+    - Power BI
+    - Warehouse management systems
+avoid_claims: []
+claim_rules: []
+variants:
+  COO:
+    title: Chief Operating Officer
+    sub: Logistics | Food Manufacturing | Retail
+    summary: Operations executive with 25 years in logistics, food manufacturing and retail. Runs a group with 3,200 employees
+      in 7 countries and raised operating margin from 6% to 9.5% over three years.
+    core: Operations strategy, Supply chain management, Procurement, P&L responsibility, Change management, Board reporting
+    jobs:
+    - job: meridian
+      bullets:
+      - meridian.b1
+      - meridian.b2
+      - meridian.b3
+      - meridian.b4
+      - meridian.b5
+      - meridian.b6
+    - job: halden
+      bullets:
+      - halden.b1
+      - halden.b2
+      - halden.b3
+      - halden.b4
+      - halden.b5
+    - job: orbit
+      bullets:
+      - orbit.b1
+      - orbit.b2
+      - orbit.b3
+      - orbit.b4
+    - job: pallet
+      bullets:
+      - pallet.b1
+      - pallet.b2
+      - pallet.b3
+    - job: depot
+      bullets:
+      - depot.b1
+      - depot.b2
+      - depot.b3

@@ -42,6 +42,16 @@ def sample_model(F):
         'jobs': pm['jobs'] + [{'job': 'fabrikam', 'bullets': ['fabrikam.reqs', 'fabrikam.sql', 'fabrikam.uat', 'fabrikam.tech']}]})
 
 
+class BulletOrder(unittest.TestCase):
+    def test_general_bullets_never_follow_a_project_heading(self):
+        job = {'title': 'Engineer', 'company': 'Fabrikam', 'start': '2020', 'end': '2021', 'intro': '', 'location': '',
+               'groups': [('Project Orchid', None, ['Built the orchid module.'])], 'bullets': ['Mentored two juniors.']}
+        m = {**sample_model(sample_facts()), 'experience': [job]}
+        for t in [x['key'] for x in render.TEMPLATES]:
+            h = render.page_html(m, template=t)
+            self.assertLess(h.index('Mentored two juniors'), h.index('Project Orchid'), t)
+
+
 class TemplateMeta(unittest.TestCase):
     def test_list(self):
         keys = [t['key'] for t in render.TEMPLATES]

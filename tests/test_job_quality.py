@@ -233,7 +233,7 @@ class AddHook(unittest.TestCase):
         with db.connect() as c:
             ja, jb = db.get(c, f"linkedin:{a['native_id']}"), db.get(c, f"linkedin:{b['native_id']}")
             self.assertEqual((ja['status'], ja['eligibility']), ('filtered_out', 'fail'))
-            self.assertEqual(ja['status_reason'], 'not eligible: PMP')
+            self.assertEqual(ja['status_reason'], 'not eligible: needs PMP certification (not in your resume facts)')
             self.assertEqual((jb['status'], jb['eligibility']), ('new', 'unknown'))
             self.assertEqual(c.execute('SELECT COUNT(*) FROM questions WHERE job_id=?', (jb['id'],)).fetchone()[0], 0)
         set_answers(identity__nationality='Indian')

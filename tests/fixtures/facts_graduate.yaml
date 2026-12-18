@@ -1,0 +1,29 @@
+# Fictional test data: a new graduate with no work experience.
+schema: 1
+person:
+  name: Tom Newgrad
+  contact:
+    - Manchester, UK
+    - "+44 7700 900000"
+    - tom.newgrad@example.com
+jobs: []
+education:
+  - degree: BA (Hons) History
+    school: Example Metropolitan University
+    start: 2023
+    end: 2026
+    note: "2:1, dissertation on local newspaper archives"
+  - {degree: "A-levels: History, English Literature, Geography", school: Sample Sixth Form College, end: 2023}
+certifications: []
+publications: []
+languages: English (native), French (basic)
+skills:
+  research: {name: Research and writing, items: [Archive research, Essay writing, Proofreading, Referencing]}
+  digital: {name: Digital, items: [Microsoft Word, Microsoft Excel, PowerPoint, Canva]}
+variants:
+  GRAD:
+    title: History Graduate
+    summary: >-
+      History graduate with a 2:1 from Example Metropolitan University. Wrote a dissertation on local newspaper
+      archives and is looking for a first role in communications or administration.
+    core: Archive research, Essay writing, Proofreading, Microsoft Excel

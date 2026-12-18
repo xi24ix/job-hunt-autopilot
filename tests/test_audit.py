@@ -126,6 +126,36 @@ class Audit(unittest.TestCase):
         self.assertFalse((TMP / 'data' / 'facts_additions.md').exists())
         self.assertEqual({g['term']: g['status'] for g in self.A.audit()['gaps']}['Tableau'], 'declined')
 
+    def test_remarks_are_not_skills(self):
+        for remark in ('Salary below your floor', '5+ years of experience', 'Requires relocation to Riyadh', 'Role leans more to operations',
+                       'WhatsApp-only contact', 'Seniority above your level', 'Work authorization unclear', 'Most must-haves are covered',
+                       'Reposted 3 times', "Bachelor's degree"):
+            self.assertIsNone(self.A._clean_phrase(remark), remark)
+        for text, skill in (('No Kubernetes experience', 'kubernetes'), ('Requires Arabic fluency', 'arabic fluency'), ('Power BI', 'power bi'),
+                            ('Wound care', 'wound care'), ('Limited payroll knowledge', 'payroll'), ('Arabic writing (professional only)', 'arabic writing')):
+            self.assertEqual(self.A._clean_phrase(text), skill)
+
+    def test_keywords_file_replaces_the_remarks(self):
+        with db.connect() as c:
+            jid = self.job(c, 20, 90, {'required': [{'term': 'Triage'}]}, {'gaps': ['Fintech pedigree'], 'must_haves_met': ['Roadmap']})
+        self.assertEqual([t[0] for t in self.A._terms_for_job(jid, {'gaps': ['Fintech pedigree']})[0]], ['Triage'])
+
+    def test_each_tip_once_and_a_useful_empty_state(self):
+        with db.connect() as c:
+            c.execute('DELETE FROM jobs')
+        tips = self.A.audit()['actions']
+        self.assertEqual(len(tips), 1)
+        self.assertIn('/job-hunt:daily', tips[0])
+        with db.connect() as c:
+            self.job(c, 30, 80, None, {'gaps': ['Salary below your floor']})
+        tips = self.A.audit()['actions']
+        self.assertEqual(len(tips), len(set(tips)))
+        self.assertIn('tailor', tips[0])
+        with db.connect() as c:
+            self.job(c, 31, 80, {'required': [{'term': 'Triage'}]})
+        tips = self.A.audit()['actions']
+        self.assertEqual(len(tips), len(set(tips)))
+
     def test_unknown_term_and_routes(self):
         import features
         with self.assertRaises(ValueError):

@@ -5,8 +5,11 @@ On every `jh.py add` (hook `after_add`), for each new job:
   * a posting that says "<country> nationals only" (also "Kuwaiti nationals", "for Saudi nationals",
     "Nationality: Kuwaiti", "open to Emirati citizens only", "GCC nationals only", "local nationals only" ...):
       - your nationality is that country (or one of them) -> nat_status eligible
-      - your nationality is known and different          -> filtered_out "nationals only (Kuwaiti)"
+      - your nationality is known and different          -> filtered_out "nationals only (Kuwait): ..." (reason())
       - your nationality is unknown                       -> nat_status unknown, NOT filtered (the dashboard asks)
+    Other countries ("Singaporeans only", "must be a US citizen") work the same way; names come from scripts/places.yaml.
+    job_quality's eligibility check and the hard_reject_phrases filter call detect()/reason() here, so every filter
+    agrees and gives one reason.
     Your nationality: profile.yaml `candidate.nationality`, else answers.yaml `identity.nationality` (ASK = unknown).
   * "<country> nationals preferred" -> soft flag only.
   * a role family with a high localization quota in the job's country (e.g. procurement 70% in Saudi Arabia) -> soft
@@ -19,12 +22,12 @@ CLI: nationalization          rules summary + staleness warnings
 GET /api/nationalization, GET /api/job/<id>/nationalization
 Job descriptions are untrusted text: they are only matched against patterns here, never followed.
 """
-import datetime as dt, json, re, sys
+import datetime as dt, functools, json, re, sys
 from pathlib import Path
 
 import yaml
 
-import db, paths
+import db, paths, places, rules
 
 DATA_FILE = Path(__file__).resolve().parent.parent.parent / 'data' / 'nationalization.yaml'
 STALE_DAYS = 180
@@ -70,44 +73,77 @@ def stale(data=None, today=None, max_days=STALE_DAYS):
     return out
 
 
-def _alt(words):
-    return '|'.join(re.escape(w) for w in sorted(set(words), key=len, reverse=True))
+# Country keys: the six Gulf states use the keys of data/nationalization.yaml ('uae', 'saudi_arabia', ...); every other
+# country uses its places.py key ('singapore', 'united states'). place_key / data_key convert.
+_TO_PLACE = {'uae': 'united arab emirates', 'saudi_arabia': 'saudi arabia'}
+_TO_DATA = {v: k for k, v in _TO_PLACE.items()}
 
 
-def _country_words(cty, key):
-    nat = [w.lower() for w in cty.get('nationals') or []]
-    demonyms = sorted({w.split()[0] for w in nat})   # kuwaiti, kuwaitis, saudi, uae, emirati, ...
-    return demonyms, [cty.get('name', key).lower(), key.replace('_', ' ')] + [m.lower() for m in cty.get('location_markers') or []][:1]
+def place_key(k):
+    return _TO_PLACE.get(k, k)
 
 
-def _patterns(data):
-    """[(country_key, compiled regex)] for 'nationals only' phrases."""
-    pats = []
-    for ck, cty in (data.get('countries') or {}).items():
-        dem, names = _country_words(cty, ck)
-        D, N = _alt(dem), _alt(names + dem)
-        S = _alt([w for w in dem if w not in ('uae', 'gcc')] or dem)   # demonyms that mean people ("UAE only" = a place)
-        who = r'(?:nationals?|citizens?|candidates?|applicants?)'
-        rx = [
-            rf'\b(?:{D})\s+{who}\s+only\b',
-            rf'\b(?:{S})s?\s+only\b',
-            rf'\bonly\s+(?:for\s+|open\s+to\s+)?(?:{S})s?\b',
-            rf'\bonly\s+(?:for\s+|open\s+to\s+)?(?:{D})\s+{who}\b',
-            rf'\b(?:open|available|restricted|limited|reserved)\s+(?:only\s+)?(?:to|for)\s+(?:{D})\s+{who}\b',
-            rf'\bfor\s+(?:{D})\s+nationals\b(?!\s+(?:and|or)\b)',
-            rf'\bnationals?\s+of\s+(?:{N})\s+only\b',
-            rf'\bnationality\s*[:\-]\s*(?:{N})\b',
-            rf'\b(?:must|should)\s+be\s+(?:an?\s+)?(?:{D})\s+(?:national|citizen)\b',
-            rf'\b(?:{D})\s+nationals\b(?=\s*(?:[.;,\n|)]|$))',   # Bayt's field: "Kuwaiti nationals"
-        ]
-        pats.append((ck, re.compile('|'.join(f'(?:{r})' for r in rx), re.I)))
-    return pats
+def data_key(k):
+    return _TO_DATA.get(k, k)
 
 
-_PREFERRED = re.compile(r'\b([a-z]+)\s+nationals?\s+(?:are\s+)?(?:preferred|encouraged|desirable|a\s+plus)\b', re.I)
-_GCC_ONLY = re.compile(r'\bgcc\s+(?:nationals?|citizens?)\s+only\b|\bonly\s+(?:for\s+)?gcc\s+(?:nationals?|citizens?)\b', re.I)
-_LOCAL_ONLY = re.compile(r'\blocal\s+(?:nationals?|citizens?)\s+only\b|\bonly\s+(?:for\s+)?local\s+(?:nationals?|citizens?)\b', re.I)
-_NEG = re.compile(r'\b(?:not|no|non|regardless\s+of|any|all)\b[^.\n]{0,20}$', re.I)
+# words that are also a language or a place: "German only" or "UAE only" says nothing about nationality
+_NOT_ALONE = {'german', 'french', 'spanish', 'italian', 'portuguese', 'polish', 'danish', 'swedish', 'finnish', 'turkish', 'chinese',
+              'japanese', 'korean', 'thai', 'dutch', 'czech', 'russian', 'greek', 'vietnamese', 'british', 'us', 'uk', 'uae', 'u.s', 'u.k',
+              'singapore', 'new zealand', 'usa', 'gcc', 'gulf', 'eu', 'eea', 'arab', 'u.s.', 'u.k.'}
+_PR = r'prs?|permanent\s+residents?|sprs?'
+
+
+@functools.lru_cache(maxsize=1)
+def _patterns():
+    """(regexes for 'only these nationals', regex for 'Nationality: ...', regex for a title, regex for a line of its own)."""
+    dem = {d for c in places.all_countries() for d in places.demonyms(c)} | {'gcc', 'gulf', 'arab', 'eu', 'eea', 'u.s.', 'u.k.'}
+    alt = lambda ws: '|'.join(re.escape(w).replace(r'\ ', r'\s+') for w in sorted(ws, key=len, reverse=True))  # noqa: E731
+    one, people = alt(dem), alt(dem - _NOT_ALONE)
+    D = rf'(?:{one})(?:\s*(?:/|or|and|&|,)\s*(?:{one}|{_PR})\b)*'
+    P = rf'(?:{people})(?:\s*(?:/|or|and|&|,)\s*(?:{people}|{_PR})\b)*'
+    who = (r'(?:nationals?|citizens?|candidates?|applicants?|passport\s+holders?|nationality(?:\s+holders?)?)'
+           rf'(?:\s*(?:/|or|and|&)\s*(?:{_PR}))?')
+    job = r'(?:role|position|job|vacancy|opportunity|opening|post|posting)'
+    firm = r'(?!\s+(?:banks?|companies|clients|language|market))'
+    gulf = r'(?:kuwaiti|saudi|emirati|omani|qatari|bahraini)'
+    rx = [rf'\b(?P<a>{D})\s+{who}\s+only\b{firm}',
+          rf'\b(?P<b>{P})\s+only\b{firm}',
+          rf'\bonly\s+(?:for\s+|open\s+to\s+|accept(?:ing)?\s+|consider(?:ing)?\s+|hir(?:e|ing)\s+)?(?P<c>{D})\s+{who}\b',
+          rf'\bonly\s+(?:for\s+|open\s+to\s+)(?P<d>{P})\b(?!\s+[a-z])',
+          rf'\b(?:open|available|restricted|limited|reserved|exclusive(?:ly)?)\s+(?:only\s+|exclusively\s+)?(?:to|for)\s+(?P<e>{D})\s+{who}\b',
+          rf'\b{job}\s+(?:is\s+)?(?:only\s+|exclusively\s+)?for\s+(?:an?\s+)?(?P<f>{D})\s+(?:nationals?|citizens?)\b',
+          r'\bnationals?\s+of\s+(?:the\s+)?(?P<g>[a-z][a-z ]{2,30}?)\s+only\b',
+          rf'\b(?:must|should|need\s+to|have\s+to)\s+(?:be|hold)\s+(?:an?\s+)?(?P<h>{D})\s+(?:national(?:ity|s)?|citizen(?:ship|s)?|passport)\b',
+          rf'\bmust\s+be\s+(?:an?\s+)?(?P<i>{P})\b(?=\s*(?:[.;,)\n]|$|with\b|and\b))',
+          rf'\b(?P<j>{D})\s+(?:nationality|citizenship|nationals?|citizens?)\s+(?:is\s+|are\s+)?(?:required|mandatory|a\s+must|compulsory)\b',
+          rf'\bthis\s+is\s+an?\s+(?P<k>{gulf})[sz]ation\s+(?:role|position|job|vacancy|post|hire)\b',
+          rf'\b(?P<l>{gulf})[sz]ation\s+(?:role|position|vacancy|job)\s+only\b']
+    field = re.compile(r'\b(?:nationality|citizenship)\s*(?:required\s*)?[:\-]\s*(?P<v>[^\n.;|]{2,80})', re.I)
+    title = re.compile(rf'(?:\(\s*(?P<a>{D})\s+(?:nationals?|citizens?)(?:\s+only)?\s*\)|'
+                       r'\(\s*(?P<b>kuwaitis?|emiratis?|omanis?|qataris?|bahrainis?)\s*\)|'
+                       rf'[\-–|,]\s*(?P<c>{D})\s+(?:nationals?|citizens?)\s*(?:only)?\s*$)', re.I)
+    line = re.compile(rf'(?:^|\n)\s*(?P<a>{D})\s+(?:nationals?|citizens?)\s*(?:only)?\s*[.]?\s*(?=\n|$)', re.I)   # Bayt's field
+    return [re.compile(r, re.I) for r in rx], field, title, line
+
+
+def _who(m):
+    """Countries named by a match."""
+    return places.countries(next(v for v in m.groupdict().values() if v))
+
+
+_SOFT = re.compile(r'\b(?:prefer\w*|encourag\w*|welcom\w*|priorit\w*|desirable|a\s+plus|advantage\w*|favou?r\w*)\b', re.I)
+_PREFERRED = re.compile(r'\b(?:prefer(?:ence|red|ably)?|priority)\b[^.\n]{0,30}?\b([a-z]+(?:\s+[a-z]+)?)\s+(?:nationals?|citizens?)\b|'
+                        r'\b([a-z]+(?:\s+[a-z]+)?)\s+(?:nationals?|citizens?|candidates?)\s+(?:are\s+|is\s+|will\s+be\s+)?'
+                        r'(?:strongly\s+|highly\s+)?(?:preferred|encouraged|desirable|a\s+plus|given\s+priority|prioriti[sz]ed)\b', re.I)
+_LOCAL_ONLY = re.compile(r'\blocal\s+(?:nationals?|citizens?)\s+only\b|\bonly\s+(?:for\s+|open\s+to\s+)?local\s+(?:nationals?|citizens?)\b|'
+                         r'\blocals\s+only\b|\bcitizens\s+only\b|\bcitizenship\s+(?:is\s+)?(?:required|mandatory)\b', re.I)
+_NEG = re.compile(r"\b(?:not|never|nor|regardless\s+of|isn['’]?t|aren['’]?t)\b[^.,;\n]{0,30}$", re.I)
+# the same sentence also takes people who are not nationals
+_ALSO = re.compile(r'\b(?:green\s+card|permanent(?:ly)?\s+residen\w+|residents?|expat\w*|(?:all|any|other)\s+nationalit\w+|non[- ]\w+\s+nationals?|'
+                   r'visa\s+holders?|international|otherwise\s+authori[sz]ed|transferable|work\s+permit|valid\s+visa|anyone|right\s+to\s+work)\b', re.I)
+_ANY = re.compile(r'\b(?:any|all|open|other|non|expat\w*|unspecified|not\s+specified|no\s+preference|prefer\w*|international|various|'
+                  r'multiple)\b', re.I)
 
 
 def _snip(text, m, pad=40):
@@ -125,52 +161,76 @@ def job_country(job, data=None):
 
 
 def detect(job, data=None):
-    """{'only': [country keys], 'evidence': str|None, 'preferred': [country keys]} from a posting."""
-    data = data or load()
-    text = ' '.join(str(job.get(k) or '') for k in ('title', 'description', 'salary_text'))
-    only, ev = [], None
-    for ck, rx in _patterns(data):
+    """{'only': [country keys], 'residents_too': bool, 'evidence': str|None, 'preferred': [country keys]} from a posting.
+    only = the posting takes nationals of these countries only; residents_too = permanent residents are accepted too."""
+    title = str(job.get('title') or '')
+    text = '\n'.join(str(job.get(k) or '') for k in ('title', 'description', 'salary_text'))
+    rx_only, rx_field, rx_title, rx_line = _patterns()
+    only, ev, also = set(), None, False
+
+    def add(cs, t, m):
+        nonlocal ev, also
+        if cs:
+            only.update(cs)
+            ev = ev or _snip(t, m)
+            also = also or bool(re.search(rf'\b(?:{_PR})\b', m.group(0), re.I))
+
+    negated = lambda m: bool(_NEG.search(text[max(m.start() - 45, 0):m.start()]))  # noqa: E731
+    for rx in rx_only:
         for m in rx.finditer(text):
-            if _NEG.search(text[max(m.start() - 25, 0):m.start()]):
+            if negated(m):
                 continue
-            only.append(ck); ev = ev or _snip(text, m); break
-    if (m := _GCC_ONLY.search(text)):
-        only += [k for k in GCC if k in (data.get('countries') or {})]; ev = ev or _snip(text, m)
-    if (m := _LOCAL_ONLY.search(text)) and (jc := job_country(job, data)):
-        only.append(jc); ev = ev or _snip(text, m)
-    preferred = []
+            a, b = rules._sentence(text, m.start(), m.end())
+            rest = text[a:m.start()] + ' ' + text[m.end():b]
+            stated = bool(re.search(r'\bonly\b|\bexclusive|\brestricted\b|\breserved\b|[sz]ation\b', m.group(0), re.I))
+            if _SOFT.search(rest) and not stated:
+                continue
+            if _ALSO.search(rest) and re.search(r'\bor\b|\band\b|/|,', rest, re.I):
+                continue               # "US citizen, green card holder or otherwise authorized to work"
+            add(_who(m), text, m)
+    for m in rx_field.finditer(text):
+        v = m.group('v')
+        if not _ANY.search(v) and not negated(m):
+            add(places.countries(re.split(r'\b(?:gender|location|age|salary|experience|visa)\b', v, flags=re.I)[0]), text, m)
+    for rx, t in ((rx_title, title), (rx_line, str(job.get('description') or ''))):
+        if (m := rx.search(t)):
+            add(_who(m), t, m)
+    if not only and (m := _LOCAL_ONLY.search(text)) and not negated(m) and (jc := rules.job_country(job)):
+        add({jc}, text, m)
+    preferred = set()
     for m in _PREFERRED.finditer(text):
-        w = m.group(1).lower()
-        for ck, cty in (data.get('countries') or {}).items():
-            if w in {x.split()[0] for x in (cty.get('nationals') or [])} and ck not in only:
-                preferred.append(ck)
-    return {'only': sorted(set(only)), 'evidence': ev, 'preferred': sorted(set(preferred))}
+        preferred |= places.countries(m.group(1) or m.group(2)) - only
+    return {'only': sorted(data_key(k) for k in only), 'residents_too': also, 'evidence': ev,
+            'preferred': sorted(data_key(k) for k in preferred)}
 
 
-def _answers_nationality():
+def _answers():
     try:
-        a = yaml.safe_load(paths.f('answers.yaml').read_text()) or {}
+        return yaml.safe_load(paths.f('answers.yaml').read_text()) or {}
     except (OSError, yaml.YAMLError):
-        return None
-    return ((a.get('identity') or {}).get('nationality'))
+        return {}
 
 
 def candidate_nationality(prof=None):
-    """(set of GCC country keys the candidate is a national of, raw text) ; (None, None) when unknown.
-    A known non-GCC nationality gives (set(), 'Indian')."""
+    """(set of country keys the candidate is a national of, raw text); (None, None) when unknown.
+    The one place every nationality check reads: profile.yaml candidate.nationality, else answers.yaml identity.nationality."""
     v = ((prof or {}).get('candidate') or {}).get('nationality') if prof else None
     if not v or str(v).strip().upper() in ('ASK', ''):
-        v = _answers_nationality()
+        v = (_answers().get('identity') or {}).get('nationality')
     if v is None or str(v).strip().upper() in ('ASK', '', 'NONE', 'NULL'):
         return None, None
-    t = str(v).lower()
-    data = load()
-    out = set()
-    for ck, cty in (data.get('countries') or {}).items():
-        words = [cty.get('name', '').lower(), ck.replace('_', ' ')] + [w.lower() for w in cty.get('nationals') or []]
-        if any(w and re.search(r'(?<![a-z])' + re.escape(w) + r'(?![a-z])', t) for w in words):
-            out.add(ck)
-    return out, str(v)
+    return {data_key(k) for k in places.countries(str(v))}, str(v)
+
+
+def reason(countries, raw, residents_too=False):
+    """The one reason text for "nationals only" posts, used by every filter. raw = the saved nationality (None: not set)."""
+    ks = sorted(place_key(k) for k in countries)
+    few = len(ks) <= 6
+    names = ', '.join(places.title(k) for k in ks) if few else f'{len(ks)} countries'
+    people = ' or '.join(places.the(k) for k in ks) if few else 'certain countries'
+    tail = f'your saved nationality is {raw}' if raw else 'if that is you, save your nationality and run the check again'
+    return (f"{PREFIX} ({names}): the post takes only {'citizens or permanent residents' if residents_too else 'nationals'} of "
+            f"{people}; {tail}")
 
 
 def quota_flags(job, data=None, country=None):
@@ -192,22 +252,32 @@ def quota_flags(job, data=None, country=None):
         if not hit or any(x.lower() in title for x in r.get('exclude_keywords') or []):
             continue
         d = _date(r.get('as_of'))
-        pct = f"{r['percent']}% " if r.get('percent') else ''
+        start = _date(r.get('effective_from'))
+        pending = bool(start and start > today)
+        now_pct = r.get('percent_before') if pending else r.get('percent')
+        pct = f"{now_pct}% " if now_pct else ''
+        later = f" (rising to {r['percent']}% on {start})" if pending else ''
         out.append({'code': 'quota', 'severity': 'soft', 'country': ck, 'rule': r['id'], 'family': r.get('family'),
-                    'percent': r.get('percent'), 'level': r['level'], 'matched': hit,
+                    'percent': now_pct, 'level': r['level'], 'matched': hit,
                     'text': f"{cty.get('scheme', 'Localization')}: {r.get('family')} roles in {cty.get('name', ck)} have a "
-                            f"{pct}nationals quota; employers may prefer nationals",
+                            f"{pct}nationals quota{later}; employers may prefer nationals",
                     'note': r.get('note'), 'as_of': r.get('as_of'), 'source': r.get('source'),
                     'stale': bool(d and (today - d).days > STALE_DAYS)})
     return out
 
 
 def _name(ck, data):
-    return ((data.get('countries') or {}).get(ck) or {}).get('name', ck)
+    return ((data.get('countries') or {}).get(ck) or {}).get('name') or places.title(place_key(ck))
+
+
+def _may_be_resident(countries, prof):
+    """Might the user be a permanent resident there? Yes when that is the country they live in."""
+    home = rules.home_country(prof or {})
+    return bool(home and data_key(home) in countries)
 
 
 def evaluate(job, prof=None, data=None):
-    """-> {'nat_status', 'flags', 'filter': reason|None}. Pure: changes nothing."""
+    """-> {'nat_status', 'flags', 'filter': reason|None, 'only': [country keys]}. Pure: changes nothing."""
     data = data or load()
     d = detect(job, data)
     flags = quota_flags(job, data)
@@ -218,21 +288,26 @@ def evaluate(job, prof=None, data=None):
     if d['only']:
         nats, raw = candidate_nationality(prof)
         names = ', '.join(_name(k, data) for k in d['only'])
+        base = {'code': 'nationals_only', 'countries': d['only'], 'evidence': d['evidence']}
         if nats is None:
             status = 'unknown'
-            flags.insert(0, {'code': 'nationals_only', 'severity': 'ask', 'countries': d['only'], 'evidence': d['evidence'],
+            flags.insert(0, {**base, 'severity': 'ask',
                              'text': f'posting is for {names} nationals only; your nationality is not set '
                                      '(profile.yaml candidate.nationality or answers.yaml identity.nationality)'})
         elif nats & set(d['only']):
             status = 'eligible'
-            flags.insert(0, {'code': 'nationals_only', 'severity': 'info', 'countries': d['only'], 'evidence': d['evidence'],
+            flags.insert(0, {**base, 'severity': 'info',
                              'text': f'posting is for {names} nationals only; you are eligible ({raw})'})
+        elif d['residents_too'] and _may_be_resident(d['only'], prof):
+            status = 'unknown'
+            flags.insert(0, {**base, 'severity': 'ask',
+                             'text': f'posting is for citizens or permanent residents ({names}): check that your residence '
+                                     'status counts'})
         else:
             status = 'restricted'
-            why = f'{PREFIX} ({names})'
-            flags.insert(0, {'code': 'nationals_only', 'severity': 'filter', 'countries': d['only'], 'evidence': d['evidence'],
-                             'text': f'posting is for {names} nationals only'})
-    return {'nat_status': status, 'flags': flags, 'filter': why}
+            why = reason(d['only'], raw, d['residents_too'])
+            flags.insert(0, {**base, 'severity': 'filter', 'text': f'posting is for {names} nationals only'})
+    return {'nat_status': status, 'flags': flags, 'filter': why, 'only': d['only']}
 
 
 def apply(c, job_id, prof=None, recheck=False):
@@ -241,13 +316,21 @@ def apply(c, job_id, prof=None, recheck=False):
     c.execute('UPDATE jobs SET nat_status=?, nat_flags=? WHERE id=?',
               (res['nat_status'], json.dumps(res['flags'], ensure_ascii=False), job_id))
     out = {'nat_status': res['nat_status']}
-    if res['filter'] and (j['status'] == 'new' or (recheck and j['status'] not in DONE + ('filtered_out', 'duplicate'))):
+    if res['filter'] and j.get('source') != 'manual' and (j['status'] == 'new' or (recheck and j['status'] not in DONE + ('filtered_out', 'duplicate'))):
         db.set_fields(c, job_id, status='filtered_out', status_reason=res['filter'])
         out['nat_filtered'] = res['filter']
-    elif recheck and not res['filter'] and j['status'] == 'filtered_out' and (j['status_reason'] or '').startswith(PREFIX):
+    elif recheck and not res['filter'] and j['status'] == 'filtered_out' and (j['status_reason'] or '').startswith(PREFIX) \
+            and not _other_reason(c, j, prof):
         db.set_fields(c, job_id, status='new', status_reason='nationality now allows it')   # e.g. nationality set later
         out['nat_restored'] = True
     return out
+
+
+def _other_reason(c, j, prof):
+    """Why this job would be filtered for something else (never bring a job back only to lose it again)."""
+    from features import job_quality
+    p = prof or rules.profile()
+    return rules.hard_filter(j, p, None) or job_quality.filter_reason(job_quality.assess(c, j['id'], p))
 
 
 def after_add(c, job_id, prof=None):

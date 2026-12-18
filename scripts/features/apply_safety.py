@@ -17,7 +17,7 @@ verification, rate limit, Easy Apply limit, login wall, warning). Rules (profile
   - login_wall -> needs_login until an `ok_session` (or the user's manual resume).
 The gate (rules.gate -> gate_check) refuses submits on a blocked platform or above the lowered cap.
 """
-import datetime as dt, json, math, re, shutil, urllib.parse
+import datetime as dt, json, math, os, re, shutil, urllib.parse
 from pathlib import Path
 
 import db, paths, rules
@@ -111,13 +111,22 @@ def group(platform):
 
 # ---------------------------------------------------------------- receipts
 
-SECRET = re.compile(r'pass\s*(word|code|phrase)|\bpwd\b|\botp\b|one[\s-]*time|verification\s*code|security\s*code|'
-                    r'sms\s*code|auth\w*\s*code|\b2fa\b|\bmfa\b|\bpin\b|\bcvv\b|\bcvc\b|secret|token', re.I)
+SECRET = re.compile(
+    r'pass\s*(?:word|code|phrase)|\bpwd\b|\botp\b|\bone[\s-]*time\s*(?:pass\w*|code|pin)|'
+    r'(?:verification|security|confirmation|access|sms|login|auth\w*)\s*(?:code|pin|token)|\b(?:2fa|mfa)\b|\bcv[vc]2?\b|'
+    r'\bpin\b(?!\s*-?\s*code)|(?:enter|sent|receiv\w*|sms|otp)\b.{0,30}\bpin\s*-?\s*code|'      # "PIN code" alone is a postal code
+    r'\b(?:api|client|shared|secret)\s+(?:key|secret|question|answer|word)\b|^\W*(?:secret|token)\W*$|'
+    r'\bcode\b.{0,25}\b(?:we\s+)?(?:sent|texted|emailed)\b|\b(?:credit|debit|bank)\s+card\s+(?:number|no)|\bcard\s+number\b|'
+    r'\biban\b|\bbank\s+account\s+(?:number|no)|\brouting\s+number|\bsocial\s+security\s+(?:number|no)|\bssn\b', re.I)
+# "How many years of experience with password management tools?" is a question about work, not a secret
+NOT_SECRET = re.compile(r'\b(?:experience|familiar|knowledge|worked|proficien\w+|skills?|years?)\b', re.I)
 REDACTED = '[redacted]'
 
 
 def is_secret(label, field_type=None):
-    return (field_type or '').lower() == 'password' or bool(SECRET.search(label or ''))
+    if (field_type or '').lower() == 'password':
+        return True
+    return bool(SECRET.search(label or '')) and not NOT_SECRET.search(label or '')
 
 
 def receipt_dir(jid):
@@ -381,8 +390,56 @@ def overview(c, prof=None, now=None):
     return {g: status(c, g, p, now) for g in platforms(c, p)}
 
 
+DAILY_OPEN_HOURS = 6    # a daily run that never reached run-end stops counting after this
+
+
+def unattended(c=None):
+    """Why this session may not submit anything (nobody is here to approve), or None.
+    Set JOB_HUNT_UNATTENDED=1 in scheduled jobs; `claude -p` runs and an open daily run are recognised by themselves."""
+    if os.environ.get('JOB_HUNT_UNATTENDED', '').strip().lower() not in ('', '0', 'false', 'no'):
+        return 'this is an unattended run (JOB_HUNT_UNATTENDED): it prepares the queue and never submits'
+    if os.environ.get('CLAUDE_CODE_ENTRYPOINT') == 'sdk-cli':
+        return 'this is a headless `claude -p` run: it prepares the queue and never submits'
+    if c is not None:
+        r = c.execute("SELECT id, kind, started FROM runs WHERE finished IS NULL AND kind<>'apply' ORDER BY id DESC LIMIT 1").fetchone()
+        try:
+            if r and _now() - _ts(r['started']) < dt.timedelta(hours=DAILY_OPEN_HOURS):
+                return (f"the {r['kind']} run {r['id']} is still open and never submits; if it is over, close it: "
+                        f"run-end {r['id']} '{{}}'")
+        except ValueError:
+            pass
+    return None
+
+
+def submit_refusal(c, approved):
+    """Reasons to refuse a submit before any other check: nobody here, or no explicit yes for this job."""
+    why = []
+    if (u := unattended(c)):
+        why.append(u)
+    if not approved:
+        why.append('not approved: show the job to the user, and pass --approved only after they said yes to it in this conversation')
+    return why
+
+
+def _sent_before(c, j):
+    """The same posting already applied to under another id (found on a second board, or added by hand)."""
+    link = (j.get('apply_url') or '').split('?')[0].rstrip('/')
+    for r in c.execute("SELECT id, title, company, location, platform, apply_url, applied_at, dedup_key FROM jobs "
+                       "WHERE status IN ('applied','applying') AND id<>?", (j['id'],)):
+        same = r['dedup_key'] and r['dedup_key'] == j.get('dedup_key') and db.norm(r['title']) == db.norm(j['title'])
+        if same or (len(link) > 25 and link == (r['apply_url'] or '').split('?')[0].rstrip('/') and db.norm(r['title']) == db.norm(j['title'])):
+            return f"already applied to this job on {r['platform']} ({r['id']}, {str(r['applied_at'] or 'in progress')[:10]})"
+    return None
+
+
 def gate_check(c, j, prof=None):
     """Called by rules.gate. Returns a list of reasons to refuse the submit (empty = fine)."""
+    if (dup := _sent_before(c, j)):
+        return [dup, *_platform_check(c, j, prof)]
+    return _platform_check(c, j, prof)
+
+
+def _platform_check(c, j, prof=None):
     s = status(c, j['platform'], prof)
     g = s['platform']
     if s['blocked']:
@@ -405,7 +462,10 @@ def after_applied(c, jid, evidence=None, screenshot=None):
 
 
 def queue_info(c):
-    return {'platform_health': {g: {k: s[k] for k in ('status', 'until', 'reason', 'cap_today', 'applied_today', 'left_today')}
+    stuck = [dict(r) for r in c.execute("SELECT id, title, company, platform, url, apply_url, updated_at AS started_at FROM jobs "
+                                        "WHERE status='applying' ORDER BY updated_at")]
+    return {**({'interrupted': stuck} if stuck else {}),   # started and never finished: check the site before trying again
+            'platform_health': {g: {k: s[k] for k in ('status', 'until', 'reason', 'cap_today', 'applied_today', 'left_today')}
                                 for g, s in overview(c).items()}}
 
 

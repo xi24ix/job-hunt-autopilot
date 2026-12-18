@@ -1,8 +1,9 @@
 """Career audit: requirements that recur across your matched jobs, split by what facts.yaml already shows.
 
 Looks at jobs scored in the last 60 days with fit >= maybe_fit. Terms come from each job's out/<job>/keywords.json
-(required / preferred, with synonyms), its knockouts.json when present, and the free-text `gaps` / `must_haves_met` /
-`knockouts` / `requirements` in fit_reasons. Each term counts once per job, then is classified against facts.yaml:
+(required / preferred, with synonyms). For a job without that file, short skill names are picked out of its knockouts.json
+and the free-text `gaps` / `must_haves_met` / `knockouts` / `requirements` in fit_reasons; remarks about pay, location,
+years or the posting are not skills and are skipped. Each term counts once per job, then is classified against facts.yaml:
   have        appears in facts.yaml (any text or skill item)
   maybe_have  a close variant appears ("A/B tests" vs "A/B testing", most words of a phrase, an acronym)
   gaps        not in facts.yaml
@@ -55,13 +56,25 @@ def _job_dir(jid):
     return paths.out_dir() / re.sub(r'[^A-Za-z0-9_.-]+', '_', jid)
 
 
+# words that mark a scoring remark, not a skill: logistics, the posting itself, or a sentence
+_REMARK = re.compile(r"""\b(?:years?|yrs?|months?|salary|pay|paid|budget range|floor|rate|location|locations|relocat\w+|visa|sponsor\w*|
+on-?site|remote|hybrid|office|commut\w*|travel|time ?zone|nationality|citizen\w*|authori[sz]\w+|eligib\w+|permit|whatsapp|telegram|
+post(?:ed|ing)|repost\w*|stale|agency|deadline|notice|hours|contract|seniority|senior|junior|overqualified|underqualified|degree|
+role|job|company|employer|team size|candidate|recruiter|description|unclear|unknown|unspecified|fit|match\w*|overlap|
+is|are|was|were|be|has|have|had|you|your|they|it|but|may|might|would|could|should|not|never|only|than|asks?|wants?|prefers?|
+mentions?|seems?|leans?|most|mostly|few|less|more|too|very|below|above|within|because|if|when|which|that|this|there)\b""", re.I | re.X)
+
+
 def _clean_phrase(s):
-    """Short requirement phrase from a free-text reason ("No Kubernetes experience" -> "Kubernetes"), or None."""
-    s = _norm(s)
-    s = re.sub(r'^(?:no|lacks?|lacking|missing|limited|without|requires?|required|needs?|must have|some|basic)\s+', '', s)
+    """The skill named in a free-text reason ("No Kubernetes experience" -> "kubernetes"), or None when it is a remark
+    ("Salary below your floor", "Role leans more to operations")."""
+    s = re.sub(r'\s*\([^)]*\)', '', _norm(s))
+    s = re.sub(r'^(?:no|lacks?|lacking|missing|limited|without|requires?|required|needs?|must have|some|basic|strong|proven)\s+', '', s)
     s = re.sub(r'\s+(?:experience|exp|skills?|knowledge|background|required|preferred)$', '', s)
     s = s.strip(' .,;:')
-    return s if s and len(s) <= 60 and len(s.split()) <= 6 else None
+    if not s or len(s) > 40 or len(s.split()) > 4 or re.search(r'[,;:!?]|\s[-\u2013]\s|\d+\s?[+%]', s) or _REMARK.search(s):
+        return None
+    return s
 
 
 def _terms_for_job(jid, reasons):
@@ -82,7 +95,7 @@ def _terms_for_job(jid, reasons):
         except (ValueError, AttributeError):
             pass
     ko = d / 'knockouts.json'
-    if ko.exists():
+    if not out and ko.exists():
         try:
             data = json.loads(ko.read_text())
             items = data if isinstance(data, list) else data.get('knockouts') or data.get('items') or []
@@ -92,8 +105,9 @@ def _terms_for_job(jid, reasons):
                     out.append((p, 'required', []))
         except (ValueError, AttributeError):
             pass
-    for k in ('gaps', 'must_haves_met', 'knockouts', 'requirements'):
-        for t in (reasons or {}).get(k) or []:
+    for k in () if has_kw and out else ('gaps', 'must_haves_met', 'knockouts', 'requirements'):
+        v = (reasons or {}).get(k) or []
+        for t in [v] if isinstance(v, str) else v:
             if isinstance(t, str) and (p := _clean_phrase(t)):
                 out.append((p, 'required', []))
     seen, uniq = set(), []
@@ -234,7 +248,13 @@ def audit(days=WINDOW_DAYS):
 
 
 def actions(r):
-    """Three plain suggestions, most useful first. Never suggests claiming something the facts don't show."""
+    """Up to three plain suggestions, most useful first, each once. Never suggests claiming something the facts don't show."""
+    if not r['jobs_considered']:
+        return [f'No matched jobs from the last {r["window_days"]} days yet. Run /job-hunt:daily in Claude to find and score jobs (or '
+                'paste one into Resume Studio); once a few score well, this page shows what they keep asking for.']
+    if not r['terms_seen']:
+        return ['Your matched jobs have no requirement lists yet. Run /job-hunt:daily in Claude, or tailor a resume to one of them: '
+                'tailoring lists each job\'s requirements, and this page compares them with your facts.']
     out = []
     open_gaps = [g for g in r['gaps'] if g['can_confirm'] and g['jobs'] >= 2] or [g for g in r['gaps'] if g['can_confirm']]
     if open_gaps:
@@ -243,7 +263,7 @@ def actions(r):
                    '"I have this" and describe where you used it; it goes to facts_additions.md for you to add to facts.yaml.')
     if r['maybe_have']:
         m = r['maybe_have'][0]
-        out.append(f'{m["jobs"]} jobs say "{m["term"]}" and your facts say "{m["closest"]}". If they mean the same thing, '
+        out.append(f'{m["jobs"]} job{"s" if m["jobs"] != 1 else ""} ask for "{m["term"]}" and your facts say "{m["closest"]}". If they mean the same thing, '
                    "use the job's wording in a bullet or skill item in facts.yaml so the requirement is visibly covered.")
     if r['strengths']:
         top = ', '.join(s['term'] for s in r['strengths'][:3])
@@ -254,12 +274,11 @@ def actions(r):
         out.append(f'"{g["term"]}" appears in {g["jobs"]} jobs and you don\'t have it: a short course or certification could '
                    'help, or narrow the role families that require it.')
     if r['jobs_considered'] and r['jobs_with_keywords'] < r['jobs_considered'] / 2 and len(out) < 3:
-        out.append(f'Only {r["jobs_with_keywords"]} of {r["jobs_considered"]} matched jobs have keywords.json; tailor more jobs '
-                   '(or run `jh.py ats <id> <keywords.json>`) so the audit sees their requirements.')
-    if not r['jobs_considered']:
-        out.append('No scored jobs in the window yet: run the daily search and score a few jobs, then come back.')
-    while len(out) < 3:
-        out.append('Re-run the audit after the next few daily runs: patterns get clearer with more jobs.')
+        out.append(f'Only {r["jobs_with_keywords"]} of {r["jobs_considered"]} matched jobs have a list of requirements; tailor more jobs '
+                   'so the audit sees their requirements.')
+    if len(out) < 3 and r['jobs_considered'] < 10:
+        n = r['jobs_considered']
+        out.append(f'This is based on {n} job{"s" if n != 1 else ""}. Look again after the next few daily runs: patterns get clearer with more jobs.')
     return out[:3]
 
 

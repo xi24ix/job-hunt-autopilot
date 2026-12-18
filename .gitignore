@@ -12,4 +12,7 @@ answers.yaml
 out/
 resumes/
 data/
+!/data/
+/data/*
+!/data/nationalization.yaml
 *.pdf

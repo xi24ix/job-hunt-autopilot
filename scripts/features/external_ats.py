@@ -10,7 +10,7 @@ Facts come from answers.yaml (identity, experience, education) and facts.yaml (p
 compared after light normalization (case, spaces, punctuation; phone digits; month/year dates). Nothing is written to
 the ATS by this command: it only reports. Logs an `ats_diff` event on the job.
 """
-import json, re
+import json, re, unicodedata
 
 import yaml
 
@@ -24,7 +24,9 @@ LABELS = [
     ('middle_name', r'^middle\s+name$'),
     ('full_name', r'^(?:full\s+)?name$|^full\s+legal\s+name$|^candidate\s+name$'),
     ('email', r'e-?mail'),
-    ('phone', r'phone|mobile|telephone|cell'),
+    (None, r'(?:phone|mobile|device)\s+(?:device\s+)?type|(?:phone|dial\w*)\s+(?:country\s+)?code|country\s+(?:\w+\s+){0,2}code|'
+           r'extension|\bext\b|emergency|referee|reference'),       # next to a phone or name field, but not the user's own number
+    ('phone', r'phone|mobile|telephone|\bcell(?:ular)?\b'),
     ('city', r'^city$|^town$|^city\s*/\s*town$'),
     ('country', r'^country(?:\s+of\s+residence)?$'),
     ('location', r'^(?:current\s+)?location$|^address$'),
@@ -32,7 +34,8 @@ LABELS = [
     ('website', r'website|portfolio|personal\s+site'),
     ('current_title', r'^(?:current|most\s+recent)\s+(?:job\s+)?title$|^job\s+title$|^headline$'),
     ('current_company', r'^(?:current|most\s+recent)\s+(?:company|employer)$|^employer$|^company$'),
-    ('total_years', r'years\s+of\s+(?:total\s+)?experience|^total\s+experience$'),
+    # "Years of experience with Python" is about one skill: never compare it with the total
+    ('total_years', r'^(?:total\s+)?(?:number\s+of\s+)?years\s+of\s+(?:total\s+|work\s+|professional\s+)*experience$|^total\s+(?:years|experience)$'),
     ('nationality', r'nationality|citizenship'),
     ('experience', r'experience|employment|work\s+history|positions?$'),
     ('education', r'education|degrees?$|schools?$'),
@@ -40,7 +43,8 @@ LABELS = [
 
 
 def _n(s):
-    s = re.sub(r'[^a-z0-9@.+ ]+', ' ', str(s or '').lower())
+    s = ''.join(ch for ch in unicodedata.normalize('NFKD', str(s or '')) if not unicodedata.combining(ch))   # José = Jose
+    s = re.sub(r'[^\w@.+ ]+|_', ' ', s.lower())
     return re.sub(r'\s+', ' ', s).strip()
 
 
@@ -142,18 +146,16 @@ def _items(parsed):
 def _cmp_scalar(field, parsed, want):
     if field == 'phone':
         a, b = _digits(parsed), _digits(want)
-        return bool(a) and bool(b) and (a.endswith(b[-8:]) or b.endswith(a[-8:]))
+        return len(a) >= 7 and len(b) >= 7 and (a.endswith(b[-8:]) or b.endswith(a[-8:]))   # with or without country code
     if field in ('linkedin', 'website'):
         strip = lambda u: re.sub(r'^(https?://)?(www\.)?', '', str(u).lower()).rstrip('/')  # noqa: E731
         return strip(parsed) == strip(want)
     if field == 'total_years':
-        try:
-            return float(re.sub(r'[^\d.]', '', str(parsed))) <= float(re.sub(r'[^\d.]', '', str(want)))
-        except ValueError:
-            return False
+        nums = [[float(x) for x in re.findall(r'\d+(?:\.\d+)?', str(v))] for v in (parsed, want)]
+        return all(nums) and max(nums[0]) <= max(nums[1])              # "5-7 years" counts as 7
     if field in ('city', 'country', 'location'):
         a, b = _n(parsed), _n(want)
-        return a == b or a in b or b in a
+        return a == b or bool(a and b) and (f' {a} ' in f' {b} ' or f' {b} ' in f' {a} ')
     return _n(parsed) == _n(want)
 
 
@@ -170,16 +172,24 @@ def _match_job(pj, jobs):
 
 def diff(parsed):
     exp = expected()
-    mism, matches, unchecked, seen = [], [], [], set()
+    mism, matches, unchecked, lost, seen = [], [], [], [], set()
     for label, val in _items(parsed):
         f = canonical(label)
         if f is None:
             unchecked.append({'field': label, 'parsed': val, 'why': 'no fact to compare with'})
             continue
+        if f in ('experience', 'education') and not isinstance(val, list):     # one value, not the history section
+            unchecked.append({'field': label, 'parsed': val, 'why': 'compare with your facts by hand'})
+            continue
         if f == 'experience':
             jobs = exp['_jobs'][0]
-            for pj in val if isinstance(val, list) else []:
+            on_form = []
+            for pj in val:
+                if not isinstance(pj, dict):
+                    unchecked.append({'field': label, 'parsed': pj, 'why': 'give each role as {title, company, start, end}'})
+                    continue
                 j = _match_job(pj, jobs)
+                on_form.append(j)
                 name = f"{label}: {pj.get('title')} at {pj.get('company')}"
                 if not j:
                     mism.append({'field': name, 'parsed': pj, 'expected': None, 'source': 'facts.yaml jobs',
@@ -192,10 +202,15 @@ def diff(parsed):
                     (matches if ok else mism).append(
                         {'field': f'{name} / {k}', 'parsed': pj[k], 'expected': j.get(k), 'source': 'facts.yaml jobs',
                          **({} if ok else {'fix': f'set {k} to "{j.get(k)}"'})})
+            lost += [{'field': f"{label}: {j.get('title')} at {j.get('company')}", 'expected': j, 'source': 'facts.yaml jobs',
+                      'fix': 'the form does not list this role: add it if the resume you uploaded has it'} for j in jobs if j not in on_form]
             continue
         if f == 'education':
             eds = exp['_education'][0]
-            for pe in val if isinstance(val, list) else []:
+            for pe in val:
+                if not isinstance(pe, dict):
+                    unchecked.append({'field': label, 'parsed': pe, 'why': 'give each entry as {school, degree, end}'})
+                    continue
                 e = next((e for e in eds if _n(pe.get('school')) and _n(pe.get('school')) == _n(e.get('school'))), None)
                 name = f"{label}: {pe.get('school')}"
                 if not e:
@@ -219,14 +234,14 @@ def diff(parsed):
             want = f"{exp['first_name'][0]} {exp['last_name'][0]}"
         if val in (None, '') or (isinstance(val, str) and not val.strip()):
             mism.append({'field': label, 'parsed': val, 'expected': want, 'source': src, 'fix': f'fill in "{want}"'})
-        elif _cmp_scalar(f, val, want):
+        elif _cmp_scalar(f, val, want) or (f == 'full_name' and _cmp_scalar(f, val, exp[f][0])):   # with or without a middle name
             matches.append({'field': label, 'parsed': val, 'expected': want, 'source': src})
         else:
             fix = (f'the parsed value claims more than your facts: set it to "{want}" or lower' if f == 'total_years'
                    else f'set it to "{want}"')
             mism.append({'field': label, 'parsed': val, 'expected': want, 'source': src, 'fix': fix})
     missing = [{'field': k, 'expected': exp[k][0], 'source': exp[k][1]} for k in ('first_name', 'last_name', 'email', 'phone')
-               if k in exp and k not in seen]
+               if k in exp and k not in seen and not (k in ('first_name', 'last_name') and 'full_name' in seen)] + lost
     return {'ok': not mism, 'mismatches': mism, 'matches': matches, 'missing': missing, 'unchecked': unchecked,
             'summary': f'{len(mism)} mismatch(es), {len(matches)} match(es), {len(unchecked)} unchecked'}
 
@@ -236,7 +251,11 @@ def _cli(a):
         return {'ok': False, 'error': "usage: ats-diff <id> --json '<parsed fields>'"}, 1
     jid = a[0] if a[0] != '--json' else None
     try:
-        parsed = json.loads(a[a.index('--json') + 1])
+        raw = a[a.index('--json') + 1]
+        if raw.startswith('@'):              # a file: names like O'Brien break shell quoting
+            from pathlib import Path
+            raw = Path(raw[1:]).read_text(encoding='utf-8')
+        parsed = json.loads(raw)
         res = diff(parsed)
     except ValueError as ex:
         return {'ok': False, 'error': f'bad --json: {ex}'}, 1
@@ -254,5 +273,5 @@ def _route(params, body, id):
     return {'id': id, **diff((body or {}).get('parsed') or {})}
 
 
-COMMANDS = {'ats-diff': (_cli, "ats-diff <id> --json '<parsed fields>'   what an external ATS parsed vs your facts (field diff)")}
+COMMANDS = {'ats-diff': (_cli, "ats-diff <id> --json '<parsed fields>'|@file   what an external ATS parsed vs your facts (field diff)")}
 ROUTES = [('POST', r'^/api/job/(?P<id>[^/]+)/ats-diff$', _route)]

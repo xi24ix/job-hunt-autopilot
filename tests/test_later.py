@@ -411,9 +411,10 @@ class AtsDiff(Home):
 # ------------------------------------------------------------------ country packs
 
 class CountryPacks(Home):
-    REGIONS = ['uk', 'germany', 'india', 'australia', 'uae', 'saudi-arabia', 'singapore', 'netherlands', 'us-remote']
+    REGIONS = ['kuwait-gulf', 'uk', 'germany', 'india', 'australia', 'uae', 'saudi-arabia', 'singapore', 'netherlands', 'us-remote']
 
     def test_profiles_load_and_validate(self):
+        import yamledit
         from features import settings
         for r in self.REGIONS:
             f = ROOT / 'examples' / f'profile-{r}.yaml'
@@ -428,6 +429,9 @@ class CountryPacks(Home):
                     self.assertIsNone(err, f"{r}: {fld['key']} = {fld['value']!r}: {err}")
             errs, _ = settings._cross_check(p)
             self.assertEqual(errs, [], r)
+            left = yamledit.marked(text)            # an unedited copy must not pass setup as finished
+            for k in ('candidate.base_city', 'candidate.country', 'salary_floor.onsite', 'salary_floor.remote', 'locations.onsite_hybrid_allowed'):
+                self.assertIn(k, left, r)
             for k in ('onsite', 'remote'):
                 self.assertIn(p['salary_floor'][k]['currency'], [c for c, _ in rules.CURRENCIES], r)
             self.assertTrue(p['salary_benchmarks']['illustrative'], r)

@@ -1,3 +1,6 @@
+# `jh.py doctor` prints the exact install command for this computer.
 pyyaml>=6
 playwright>=1.40
-# also needs poppler (pdftotext, pdfinfo): macOS `brew install poppler`, Debian/Ubuntu `apt install poppler-utils`
+# also needs poppler (pdftotext, pdfinfo): macOS `brew install poppler`, Debian/Ubuntu `sudo apt install poppler-utils`,
+# Fedora `sudo dnf install poppler-utils`, Windows `winget install -e --id oschwartz10612.Poppler`
+# and Google Chrome (or `python3 -m playwright install chromium`) to make the PDFs

@@ -8,18 +8,29 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ic = (n, cls = '') => `<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
-async function api(path) {
-  const r = await fetch(path, { cache: 'no-store' });
+async function call(path, opts) {
+  let r;
+  try { r = await fetch(path, opts); }
+  catch (e) { throw new Error('The dashboard server is not answering. Run /job-hunt:dashboard in Claude Code to start it again; nothing you saved is lost.'); }
+  if (opts.file && r.ok) return r;
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || `${r.status} ${r.statusText}`);
+  if (!r.ok) throw Object.assign(new Error(d.error || `The dashboard server answered ${r.status}`), { status: r.status });
   return d;
 }
-async function post(path, body) {
-  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Job-Hunt': '1' }, body: JSON.stringify(body || {}) });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || `${r.status} ${r.statusText}`);
-  return d;
+const api = path => call(path, { cache: 'no-store' });
+const post = (path, body) => call(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Job-Hunt': '1' }, body: JSON.stringify(body || {}) });
+// download through fetch, so a failed export shows its reason instead of saving an error as a file
+async function saveFile(url) {
+  try {
+    const r = await call(url, { cache: 'no-store', file: true }), name = (r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'export';
+    const u = URL.createObjectURL(await r.blob()), l = document.createElement('a');
+    l.href = u; l.download = name; document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+    toast(`Saved ${name} to your Downloads folder.`);
+  } catch (ex) { showError(ex); }
 }
+// web addresses come from job postings: only http(s) links and this server's own files may be opened
+const web = u => /^(https?:\/\/|\/(?!\/))/i.test(String(u || '').trim()) ? String(u).trim() : '';
+const FOLDER = /mac/i.test(navigator.platform) ? 'Finder' : 'folder';
 const fileUrl = rel => '/files/' + rel.split('/').map(encodeURIComponent).join('/');
 const dl = url => url ? url + (url.includes('?') ? '&' : '?') + 'download=1' : '';
 const pct = v => v == null ? '–' : v + '%';
@@ -75,6 +86,7 @@ try { const t = JSON.parse(localStorage.getItem('jh-tpl') || '{}'); Object.assig
 
 // ---------- toasts, confirm, menu, tooltip, copy ----------
 function toast(msg, opts = {}) {
+  if (opts.bad && $$('#toasts .toast.bad:not(.out)').some(t => t.textContent.trim() === msg)) return;   // several requests failed for one reason
   const el = document.createElement('div');
   el.className = 'toast' + (opts.bad ? ' bad' : '');
   el.innerHTML = `${ic(opts.bad ? 'alert' : 'checkc')}<span>${esc(msg)}</span>`;
@@ -86,7 +98,10 @@ function toast(msg, opts = {}) {
   const close = () => { el.classList.add('out'); setTimeout(() => el.remove(), 300); };
   setTimeout(close, opts.ms || (opts.action ? 7000 : 3800));
 }
-const showError = ex => toast(ex.message || String(ex), { bad: true, ms: 7000 });
+const showError = ex => { if (!(ex.status === 503 && S.pulse?.setup)) toast(ex.message || String(ex), { bad: true, ms: 7000 }); };   // the setup note already says it
+// a view that could not load says why and offers a retry, instead of staying blank
+const cantLoad = ex => `<div class="empty">${ic('alert')}<b>${S.pulse?.setup ? 'Waiting for setup' : 'This could not be loaded'}</b><p>${esc(S.pulse?.setup ? 'This fills in once setup is finished. See the note at the top of the page.' : ex?.message || 'Try again in a moment.')}</p><button class="btn sm" type="button" data-retry>${ic('refresh', 's')}Try again</button></div>`;
+document.addEventListener('click', e => { if (e.target.closest('[data-retry]')) { e.target.closest('[data-retry]').classList.add('busy'); pulse(true).then(refreshView); } });
 function confirmBox({ title, text, ok }) {
   const d = $('#confirm');
   $('#cf-title').textContent = title; $('#cf-text').textContent = text; $('#cf-ok').textContent = ok;
@@ -134,7 +149,7 @@ const tipHide = () => tipEl.classList.remove('on');
 async function copy(text, quiet) {
   try { await navigator.clipboard.writeText(text); }
   catch (e) { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
-  if (!quiet) toast('Copied ' + text);
+  if (!quiet) toast(text.length > 60 ? 'Copied' : 'Copied ' + text);
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-copy]'); if (b) copy(b.dataset.copy); });
 
@@ -186,6 +201,7 @@ async function route() {
   if (view === 'insights') S.insTab = sub || 'overview';
   if (view === 'settings') S.setTab = sub || 'search';
   const changed = view !== S.view;
+  if (S.set && S.view === 'settings') S.set.msg = null;
   S.view = view;
   $$('.view').forEach(el => { el.hidden = el.dataset.view !== view; });
   $$('.nav a').forEach(a => { if (a.dataset.view === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -318,7 +334,8 @@ function queueRow(j) {
     ${atsMove(j.ats_before, j.ats_after)}</div>
     <div class="row-act">
       ${pdfBtn(j.resume_url, `Resume PDF for ${j.title}`)}
-      ${approved ? `<span class="approved-tag">${ic('checkc', 's')}Approved</span>`
+      ${!web(j.url) ? `<button class="btn sm" type="button" data-act="done_by_me" data-id="${esc(j.id)}" aria-label="I applied myself to ${esc(j.title)}">${ic('usercheck', 's')}I applied myself</button>`
+        : approved ? `<span class="approved-tag">${ic('checkc', 's')}Approved</span>`
         : `<button class="btn sm" type="button" data-act="approve" data-id="${esc(j.id)}" aria-label="Approve ${esc(j.title)}">${ic('check', 's')}Approve</button>`}
       <button class="btn sm icon ghost" type="button" data-act="skip" data-id="${esc(j.id)}" aria-label="Skip ${esc(j.title)}" title="Skip">${ic('skip', 's')}</button>
       <button class="btn sm icon ghost" type="button" data-more="${esc(j.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${esc(j.title)}">${ic('more')}</button>
@@ -327,20 +344,26 @@ function queueRow(j) {
 const JOBS = new Map();   // id -> last row seen, for menus and undo
 const remember = list => { list.forEach(j => JOBS.set(j.id, j)); return list; };
 
+// Undo puts the job back exactly as it was (the server keeps what the last button press replaced)
+const undoAct = (id, done) => act(id, 'undo', null, true).then(ok => ok && toast(done));
 async function act(id, action, value, quiet) {
-  try {
-    await post(`/api/job/${encodeURIComponent(id)}/action`, { action, value });
-    const j = JOBS.get(id), t = j ? `${j.title}` : 'Job';
-    if (!quiet) {
-      if (action === 'skip') toast(`Skipped ${t}`, { action: 'Undo', onAction: () => act(id, 'restore', null, true).then(() => toast('Restored')) });
-      else if (action === 'approve') toast(`Approved. ${t} goes first in the next apply session.`);
-      else if (action === 'done_by_me') toast(`Marked as applied by you`);
-      else if (action === 'restore') toast(`Restored ${t}`);
-      else if (action === 'blacklist') toast(`${j?.company || 'Company'} is on your never list`);
-      else if (action === 'outcome') toast(`Outcome saved: ${OUTCOME[value] || value}`);
-    }
-    await afterChange();
-  } catch (ex) { showError(ex); }
+  try { await post(`/api/job/${encodeURIComponent(id)}/action`, { action, value }); }
+  catch (ex) {
+    showError(ex);
+    $$('.leaving, [data-act].busy').forEach(x => x.classList.remove('leaving', 'busy'));   // the refresh below may fail too
+    await afterChange().catch(() => {}); return false;
+  }   // refresh: bring back a row that was leaving, or show what changed elsewhere
+  const j = JOBS.get(id), t = j ? `${j.title}` : 'Job', undo = done => ({ action: 'Undo', onAction: () => undoAct(id, done) });
+  if (!quiet) {
+    if (action === 'skip') toast(`Skipped ${t}`, undo('Restored'));
+    else if (action === 'approve') toast(`Approved. ${t} goes first in the next apply session.`, undo('Approval removed'));
+    else if (action === 'done_by_me') toast('Marked as applied by you', undo('Back to how it was'));
+    else if (action === 'restore') toast(j?.status === 'queued' ? `Approval removed from ${t}` : `Restored ${t}`);
+    else if (action === 'blacklist') toast(`${j?.company || 'Company'} is on your never list`, undo('Removed from your never list'));
+    else if (action === 'outcome') toast(`Outcome saved: ${OUTCOME[value] || value}`);
+  }
+  await afterChange();
+  return true;
 }
 async function afterChange() { S.jobCache = {}; await Promise.all([pulse(true), refreshView()]); }
 
@@ -359,7 +382,7 @@ document.addEventListener('click', async e => {
   if (m) {
     const j = JOBS.get(m.dataset.more); if (!j) return;
     const items = [{ icon: 'eye', label: 'Details', run: () => openJob(j.id) }];
-    if (j.url) items.push({ icon: 'ext', label: 'Open the posting', href: j.url });
+    if (web(j.url)) items.push({ icon: 'ext', label: 'Open the posting', href: web(j.url) });
     if (j.status === 'queued') items.push({ icon: 'undo', label: 'Remove approval', run: () => act(j.id, 'restore') });
     items.push({ icon: 'ban', label: `Never apply to ${j.company}`, danger: true, run: () => neverCompany(j.id) });
     return menu(m, items);
@@ -371,7 +394,7 @@ document.addEventListener('click', async e => {
 async function neverCompany(id) {
   const j = JOBS.get(id);
   const ok = await confirmBox({ title: `Never apply to ${j?.company || 'this company'}?`,
-    text: 'The company goes on the blacklist in profile.yaml, and its open jobs in your queue and pipeline are filtered out. You can remove it from profile.yaml later.',
+    text: 'Its open jobs are filtered out and new ones are never shown. You can remove the company later in Settings, under “Never apply to”.',
     ok: 'Never this company' });
   if (ok) act(id, 'blacklist');
 }
@@ -386,6 +409,7 @@ async function loadToday() {
     loadFollowups().catch(() => null)].map(p => p.catch(ex => { showError(ex); return null; })));
   healthStrip(); renderPlatforms(); renderDueCard(); loadIvCard();
   if (q) renderQueue(q);
+  else if ($('#queue .skel-rows')) { $('#queue').innerHTML = `<li>${cantLoad()}</li>`; $('#queue-sub').textContent = ''; $('#queue-hint').hidden = true; }
   if (needs) renderNeeds(remember(needs));
   if (qs) { S.questions = qs; renderQcall(); }
   if (S.stats) { renderFunnel(); renderDaily(); }
@@ -403,7 +427,7 @@ function renderQueue(q) {
     <button class="btn primary" type="button" id="start-apply" aria-haspopup="dialog" aria-expanded="false"${approved ? '' : ' disabled'}>${ic('play', 's')}${approved ? `Start apply session<span class="n">${approved} approved</span>` : 'Approve jobs to start'}</button>`;
   $('#queue-hint').hidden = !q.jobs.length;
   $('#queue').innerHTML = q.jobs.length ? q.jobs.map(queueRow).join('')
-    : `<li class="empty" tabindex="-1">${ic('checkc')}<b>Nothing waiting</b><p>The daily run fills this with tailored, coverage-checked jobs. Run <code>/job-hunt:daily</code> in Claude Code to search now.</p></li>`;
+    : `<li class="empty" tabindex="-1">${ic('checkc')}<b>Nothing waiting</b><p>${S.pulse?.setup ? 'Finish setup first (see the note at the top of this page). Then the' : 'The'} daily run fills this with tailored, coverage-checked jobs.${S.pulse?.setup ? '' : ' Run <code>/job-hunt:daily</code> in Claude Code to search now.'}</p></li>`;
 }
 // rows: one Tab stop per list (roving tabindex), J/K inside it
 function roving(list) {
@@ -440,11 +464,13 @@ $('#queue-tools').addEventListener('click', async e => {
     const pick = q.jobs.filter(j => j.status !== 'queued').slice(0, Math.max(0, q.cap_left - approved));
     if (!pick.length) return;
     e.target.closest('#approve-top').classList.add('busy');
-    try { for (const j of pick) await post(`/api/job/${encodeURIComponent(j.id)}/action`, { action: 'approve' }); }
+    const done = [];
+    try { for (const j of pick) { await post(`/api/job/${encodeURIComponent(j.id)}/action`, { action: 'approve' }); done.push(j); } }
     catch (ex) { showError(ex); }
-    toast(`Approved ${pick.length} job${pick.length === 1 ? '' : 's'}. They go first in the next apply session.`, { action: 'Undo', onAction: async () => {
-      for (const j of pick) await post(`/api/job/${encodeURIComponent(j.id)}/action`, { action: 'restore' }).catch(() => {});
-      toast('Approvals removed'); afterChange();
+    if (done.length) toast(`Approved ${done.length} job${done.length === 1 ? '' : 's'}. They go first in the next apply session.`, { action: 'Undo', onAction: async () => {
+      let n = 0;
+      for (const j of done) await post(`/api/job/${encodeURIComponent(j.id)}/action`, { action: 'undo' }).then(() => n++).catch(() => {});
+      toast(n === done.length ? 'Approvals removed' : `Removed ${n} of ${done.length} approvals; the others changed since`); afterChange();
     } });
     afterChange();
   }
@@ -455,7 +481,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('.pop'))
 // review mode: triage the queue from the keyboard
 document.addEventListener('keydown', async e => {
   if (e.metaKey || e.ctrlKey || e.altKey || isBusy() || e.target.closest('input, textarea, select, [contenteditable], dialog')) return;
-  const list = S.view === 'today' ? $('#queue') : S.view === 'jobs' && S.jobTab === 'ready' ? $('#jobpanel .qlist') : null;
+  const list = S.view === 'today' ? $('#queue') : S.view === 'jobs' && S.jobTab === 'ready' ? $('#jobpanel') : null;
   if (!list) return;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, rows = $$('.qrow', list); if (!rows.length) return;
   let row = document.activeElement?.closest?.('.qrow'); if (row && !list.contains(row)) row = null;
@@ -467,7 +493,7 @@ document.addEventListener('keydown', async e => {
   if (!row) return;
   const id = row.dataset.id, j = JOBS.get(id), i = rows.indexOf(row);
   const refocus = sel => { const r = sel && $(`.qrow[data-id="${CSS.escape(sel)}"]`); if (r) r.focus({ preventScroll: true }); };
-  if (k === 'a' && j?.status !== 'queued') { e.preventDefault(); await act(id, 'approve'); refocus(id); }
+  if (k === 'a' && j?.status !== 'queued' && web(j?.url)) { e.preventDefault(); await act(id, 'approve'); refocus(id); }
   else if (k === 'u' && j?.status === 'queued') { e.preventDefault(); await act(id, 'restore'); refocus(id); }
   else if (k === 's') {
     e.preventDefault(); const next = (rows[i + 1] || rows[i - 1])?.dataset.id;
@@ -484,7 +510,7 @@ function renderNeeds(list) {
       ${jobTitle(j)}<div class="job-m">${jobMeta(j)}</div>
       ${j.status_reason ? `<p class="reason">${ic('alert', 's')}${esc(j.status_reason)}</p>` : ''}
       <div class="row-act">
-        ${j.url ? `<a class="btn sm" href="${esc(j.url)}" target="_blank" rel="noopener">${ic('ext', 's')}Open posting</a>` : ''}
+        ${web(j.url) ? `<a class="btn sm" href="${esc(web(j.url))}" target="_blank" rel="noopener">${ic('ext', 's')}Open posting</a>` : ''}
         <button class="btn sm" type="button" data-act="done_by_me" data-id="${esc(j.id)}">${ic('usercheck', 's')}I applied myself</button>
         ${pdfBtn(j.resume_url)}
         <button class="btn sm icon ghost" type="button" data-act="skip" data-id="${esc(j.id)}" aria-label="Skip ${esc(j.title)}" title="Skip">${ic('skip', 's')}</button>
@@ -721,12 +747,19 @@ function renderJobTabs() {
 }
 $('#jobtabs').addEventListener('click', e => { const b = e.target.closest('[data-jt]'); if (b) location.hash = 'jobs/' + b.dataset.jt; });
 $('#jobq').addEventListener('input', debounce(e => { S.jobQ = e.target.value.trim(); loadJobs(); }, 250));
+const JOB_PAGE = 100;
+let jobsCall = 0;
+$('#jobpanel').addEventListener('click', e => { if (e.target.closest('#jobs-more')) { S.jobMax += JOB_PAGE; e.target.closest('#jobs-more').classList.add('busy'); loadJobs(); } });
+const moreRow = (shown, total, what) => `<div class="list-more"><span class="quiet">Showing ${shown}${total ? ` of ${total}` : ''} ${what}</span><button class="btn sm" type="button" id="jobs-more">${ic('chev', 's')}Show ${JOB_PAGE} more</button></div>`;
 async function loadJobs() {
-  const p = $('#jobpanel');
+  const p = $('#jobpanel'), me = ++jobsCall, stale = () => me !== jobsCall;   // a slow answer for the last tab or search must not overwrite this one
+  const listKey = S.jobTab + '|' + S.jobQ;
+  if (S.jobKey !== listKey) { S.jobKey = listKey; S.jobMax = JOB_PAGE; }
   try {
     const qa = S.jobTab === 'questions';
     const [qs] = await Promise.all([api('/api/questions'), loadStats(), loadFollowups().catch(() => null), loadHealth(),
       qa ? loadAnswerLabels() : null, qa && S.qTab === 'answers' ? loadBank() : null]);
+    if (stale()) return;
     S.questions = qs; renderJobTabs(); badges();
     const t0 = JOB_TABS.find(x => x.k === S.jobTab);
     $('#jobq').closest('.search').hidden = qa || S.jobTab === 'followups';
@@ -736,19 +769,22 @@ async function loadJobs() {
     p.classList.add('loading-dim');
     const q = S.jobQ ? '&q=' + encodeURIComponent(S.jobQ) : '';
     if (S.jobTab === 'ready') {
-      const d = await api('/api/queue');
+      const d = await api('/api/queue'); if (stale()) return;
       const ql = S.jobQ.toLowerCase(), list = d.jobs.filter(j => !ql || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(ql));
       remember(list);
+      const own = remember((d.no_link || []).filter(j => !ql || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(ql)));
       p.innerHTML = `<section class="sheet"><header class="sheet-h"><div><h2>Ready to apply</h2><p class="sub">${list.length} tailored and coverage-checked, best fit first. ${d.cap_left} left in today's cap.</p></div></header>
-        <ol class="qlist" aria-label="Ready jobs. J and K move between rows; A approves, S skips.">${list.map(queueRow).join('') || `<li class="empty">${ic('search')}<b>No ready jobs${S.jobQ ? ' match' : ''}</b><p>${S.jobQ ? 'Try another search.' : 'The daily run fills this list.'}</p></li>`}</ol></section>`;
+        <ol class="qlist" aria-label="Ready jobs. J and K move between rows; A approves, S skips.">${list.slice(0, S.jobMax).map(queueRow).join('') || `<li class="empty">${ic('search')}<b>No ready jobs${S.jobQ ? ' match' : ''}</b><p>${S.jobQ ? 'Try another search.' : 'The daily run fills this list.'}</p></li>`}</ol>${list.length > S.jobMax ? moreRow(S.jobMax, list.length, 'jobs') : ''}</section>
+        ${own.length ? `<section class="sheet"><header class="sheet-h"><div><h2>Apply to these yourself</h2><p class="sub">No web link was saved with ${own.length === 1 ? 'this job' : 'these jobs'}, so the apply session cannot open ${own.length === 1 ? 'it' : 'them'}. Send the resume yourself, then mark it.</p></div></header><ol class="qlist" aria-label="Jobs without a link">${own.map(queueRow).join('')}</ol></section>` : ''}`;
     } else {
       const t = JOB_TABS.find(x => x.k === S.jobTab);
-      const list = remember(await api(`/api/jobs?status=${t.s}${q}`));
+      const all = await api(`/api/jobs?status=${t.s}${q}&limit=${S.jobMax + 1}`), list = remember(all.slice(0, S.jobMax));
       if (S.jobTab === 'applied') { try { const b = S.pipe = await api('/api/pipeline'); b.columns.forEach(c => c.jobs.forEach(x => { const j = JOBS.get(x.id); if (j) Object.assign(j, { stage: x.stage, next_step: x.next_step, next_step_at: x.next_step_at }); })); } catch (ex) { /* stage column falls back to Applied */ } }
-      p.innerHTML = `<section class="sheet">${list.length ? jobTable(S.jobTab, list) : emptyJobs(S.jobTab)}</section>`;
+      if (stale()) return;
+      p.innerHTML = `<section class="sheet">${list.length ? jobTable(S.jobTab, list) : emptyJobs(S.jobTab)}${all.length > list.length ? moreRow(list.length, S.jobQ ? 0 : jobCounts()[S.jobTab], 'jobs') : ''}</section>`;
     }
-  } catch (ex) { showError(ex); }
-  finally { p.classList.remove('loading-dim'); }
+  } catch (ex) { if (!stale()) { showError(ex); if (!p.children.length || S.jobShown !== listKey) { renderJobTabs(); p.innerHTML = `<section class="sheet">${cantLoad(ex)}</section>`; } } }
+  finally { if (!stale()) S.jobShown = listKey; if (!stale()) p.classList.remove('loading-dim'); }
 }
 function emptyJobs(tab) {
   const m = { needs: ['checkc', 'Nothing needs you', 'When an application stops for a login, a cover letter or a question, it waits here.'],
@@ -767,7 +803,7 @@ function jobTable(tab, list) {
   const rows = list.map(j => {
     if (tab === 'needs') return `<tr>${jobCell(j)}${plat(j)}<td class="r" data-l="Fit">${n0(j.fit_score)}</td>
       <td data-l="Why it stopped"><span class="st attn">${esc(j.status_reason || 'Needs a decision')}</span></td>
-      <td class="r nowrap">${j.url ? `<a class="btn sm icon" href="${esc(j.url)}" target="_blank" rel="noopener" aria-label="Open posting" title="Open posting">${ic('ext', 's')}</a> ` : ''}${pdfBtn(j.resume_url)}
+      <td class="r nowrap">${web(j.url) ? `<a class="btn sm icon" href="${esc(web(j.url))}" target="_blank" rel="noopener" aria-label="Open posting" title="Open posting">${ic('ext', 's')}</a> ` : ''}${pdfBtn(j.resume_url)}
         <button class="btn sm" type="button" data-act="done_by_me" data-id="${esc(j.id)}" aria-label="I applied myself to ${esc(j.title)}">${ic('usercheck', 's')}I applied myself</button>
         <button class="btn sm icon ghost" type="button" data-act="skip" data-id="${esc(j.id)}" aria-label="Skip ${esc(j.title)}" title="Skip">${ic('skip', 's')}</button></td></tr>`;
     if (tab === 'applied') return `<tr>${jobCell(j)}${plat(j)}<td data-l="Applied" class="nowrap">${when(j.applied_at)}</td>
@@ -896,7 +932,7 @@ async function loadInsights() {
   const tab = insightsTabs();
   if (tab === 'audit') return loadAudit();
   if (tab === 'learning') return loadLearning();
-  try { await loadStats(); } catch (ex) { return showError(ex); }
+  try { await loadStats(); } catch (ex) { if (!S.stats) ['#by-platform', '#by-family', '#by-mode', '#filtered', '#runs'].forEach(k => { $(k).innerHTML = cantLoad(ex); }); return showError(ex); }
   const s = S.stats;
   breakdown('#by-platform', s.by_platform, k => PLAT[k] || k, 'Platform');
   breakdown('#by-family', s.by_family, k => FAM[k] || k || 'Not classified', 'Role family');
@@ -1268,7 +1304,7 @@ function resultHtml(t) {
   }
   if (pdf) {
     h += `<div class="res-acts"><a class="btn sm" href="${esc(pdf)}" target="_blank" rel="noopener">${ic('ext', 's')}Open</a><a class="btn sm" href="${esc(dl(pdf))}">${ic('download', 's')}Download</a>
-      ${r.resume_id ? `<button class="btn sm" type="button" data-reveal="${r.resume_id}">${ic('folder', 's')}Show in Finder</button>` : ''}
+      ${r.resume_id ? `<button class="btn sm" type="button" data-reveal="${r.resume_id}">${ic('folder', 's')}Show in ${FOLDER}</button>` : ''}
       <a class="btn sm ghost" href="#studio/library">${ic('library', 's')}Library</a>
       ${r.resume_id && res && t.kind !== 'ats' ? `<label class="sr" for="rs-rr">Re-render in another template</label><select class="select sm" id="rs-rr" data-rerender="${r.resume_id}"><option value="">Another template</option>${S.templates.filter(x => x.key !== res.template).map(x => `<option value="${esc(x.key)}">${esc(x.name)}</option>`).join('')}</select>` : ''}</div>`;
   }
@@ -1278,7 +1314,8 @@ function resultHtml(t) {
   const job = r.job_id ? S.jobCache[r.job_id] : null;
   if (t.kind === 'tailor' && job && !job.missing) {
     h += `<div class="next"><span class="quiet">Next</span><button class="btn sm" type="button" data-open="${esc(job.id)}">${ic('eye', 's')}View job</button>
-      ${job.status === 'tailored' ? `<button class="btn sm primary" type="button" data-act="approve" data-id="${esc(job.id)}" aria-label="Approve ${esc(job.title)} for the next session">${ic('check', 's')}Approve for next session</button>`
+      ${['tailored', 'queued'].includes(job.status) && !web(job.url) ? `<button class="btn sm" type="button" data-act="done_by_me" data-id="${esc(job.id)}">${ic('usercheck', 's')}I applied myself</button><span class="quiet">No job link was given, so the apply session cannot open it.</span>`
+        : job.status === 'tailored' ? `<button class="btn sm primary" type="button" data-act="approve" data-id="${esc(job.id)}" aria-label="Approve ${esc(job.title)} for the next session">${ic('check', 's')}Approve for next session</button>`
         : job.status === 'queued' ? `<span class="approved-tag">${ic('checkc', 's')}Approved for the next session</span>` : ''}</div>`;
   }
   if (a && a.gaps && a.gaps.length) h += `<div><h3 class="h-sm">Missing terms <span class="quiet">(add only what you really have)</span></h3><div class="chips">${a.gaps.map(g => `<button type="button" class="chip gap" data-gap="${esc(g)}" aria-describedby="gap-hint">${ic('x', 's')}${esc(g)}</button>`).join('')}</div>
@@ -1336,7 +1373,7 @@ function watchTask() {
 }
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-reveal]'); if (!b) return;
-  try { await post(`/api/resumes/${b.dataset.reveal}/reveal`); toast('Opened in Finder'); } catch (ex) { showError(ex); }
+  try { await post(`/api/resumes/${b.dataset.reveal}/reveal`); toast(`Opened in ${FOLDER}`); } catch (ex) { showError(ex); }
 });
 
 // library
@@ -1361,7 +1398,7 @@ function renderLibrary() {
       <div class="acts">
         <a class="btn sm" ${missing ? 'aria-disabled="true"' : `href="${esc(r.pdf_url)}" target="_blank" rel="noopener"`}>${ic('ext', 's')}Open</a>
         <a class="btn sm icon" ${missing ? 'aria-disabled="true"' : `href="${esc(dl(r.pdf_url))}"`} aria-label="Download ${esc(r.file_name || 'PDF')}" title="Download">${ic('download', 's')}</a>
-        <button class="btn sm icon" type="button" data-reveal="${r.id}" aria-label="Show in Finder" title="Show in Finder"${missing ? ' disabled' : ''}>${ic('folder', 's')}</button>
+        <button class="btn sm icon" type="button" data-reveal="${r.id}" aria-label="Show in ${FOLDER}" title="Show in ${FOLDER}"${missing ? ' disabled' : ''}>${ic('folder', 's')}</button>
         <label class="sr" for="rr-${r.id}">Re-render in another template</label>
         <select class="select sm" id="rr-${r.id}" data-rerender="${r.id}"${missing ? ' disabled' : ''}><option value="">Re-render</option>${S.templates.filter(t => t.key !== r.template).map(t => `<option value="${esc(t.key)}">${esc(t.name)}</option>`).join('')}</select>
       </div></article>`;
@@ -1396,6 +1433,17 @@ function badges() {
   const tr = S.pulse?.tasks_running || 0, tb = $('#nav-task');
   tb.hidden = !tr; tb.textContent = tr; tb.title = `${tr} studio task running`;
 }
+// first run, or a settings file that cannot be read: say what to do, on every page
+function renderSetup() {
+  const s = S.pulse?.setup, el = $('#setup-note'), key = s ? s.kind + s.file : '';
+  if (el.dataset.k === key) return;
+  const was = el.dataset.k; el.dataset.k = key; el.hidden = !s;
+  if (was) { S.sources = null; refreshView(); }   // setup was finished, or moved on: load the real content
+  el.innerHTML = !s ? '' : s.kind === 'home' ? `<div class="banner" role="status">${ic('alert')}<b>Your job-hunt folder was not found</b><p>${esc(s.text)}</p></div>` : s.kind === 'broken' ? `<div class="banner" role="status">${ic('alert')}<b>${esc(s.file)} needs a fix</b><p>${esc(s.text)} The file is in <code>${esc(s.home)}</code>. This page works again as soon as it is saved.</p></div>`
+    : `<div class="banner" role="status">${ic('info')}<b>${s.kind === 'sample' ? 'These are still the sample details' : 'Finish setup to start'}</b>
+      <p>Setup takes your resume and your search rules, and saves them in <code>${esc(s.home)}</code> on this computer. Run this in Claude Code, then come back: this page updates by itself.</p>
+      <div><span class="cmd"><code>/job-hunt:setup</code><button class="btn sm ghost" type="button" data-copy="/job-hunt:setup">${ic('copy', 's')}Copy</button></span></div></div>`;
+}
 function renderRunChip() {
   const p = S.pulse, el = $('#runchip'); if (!p) return;
   const run = p.run && !p.run.finished ? p.run : null;
@@ -1408,11 +1456,12 @@ async function pulse(force) {
   try {
     const p = await api('/api/pulse');
     S.pulse = p; S.pulseAt = Date.now();
-    if (!S.online) { S.online = true; toast('Back in touch with the dashboard server'); }
-    $('#live').classList.remove('err', 'paused');
-    renderRunChip(); badges();
+    if (!S.online) { S.online = true; $('#live').title = ''; toast('Back in touch with the dashboard server'); liveRefresh(); }
+    $('#live').classList.remove('err', 'paused'); $('#live b').textContent = 'Live';
+    renderRunChip(); badges(); renderSetup();
     if (S.version !== null && p.version !== S.version && !force) {
       S.version = p.version;
+      if (parseInt(p.version, 10) < S.lastEvent) { S.resumes = []; await loadTape().catch(() => {}); }   // the tracker was wiped: start the feed again
       await pullEvents().catch(() => {});
       await liveRefresh();
       if (S.stats && S.view !== 'studio') renderKpis();
@@ -1422,7 +1471,8 @@ async function pulse(force) {
     }
     if (S.stats && S.view !== 'studio' && force) renderKpis();
   } catch (ex) {
-    S.online = false; $('#live').classList.add('err'); $('#live-ago').textContent = 'server not reachable, retrying';
+    S.online = false; $('#live').classList.add('err'); $('#live-ago').textContent = ex.status ? 'server error, retrying' : 'server stopped, retrying';
+    $('#live').title = ex.message; $('#live b').textContent = 'Offline';
   }
 }
 function tickClock() {

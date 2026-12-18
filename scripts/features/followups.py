@@ -5,8 +5,12 @@ Rules (profile.yaml `followups:` block; defaults below):
     follow-up #1 due `after_days` after applying, #2 due `second_after_days` after applying (and at least the gap
     between the two after #1 was marked done), up to `max`. The next one is planned only after the previous is done;
     dismissing one stops follow-ups for that job.
-  * outcome interview: a thank-you due the same day; interview or assessment: a check-in `after_days` later.
-  * an outcome other than no_response/received dismisses open follow-ups (rejected/offer also open check-ins).
+  * outcome interview: a thank-you due the same day; interview or assessment: a check-in `after_days` later. With
+    interviews logged (pipeline), there is one thank-you per interview, due when that interview takes place, and the
+    check-in counts from the last one. Reminders you already drafted or closed are left alone.
+  * an outcome other than no_response/received dismisses open follow-ups (rejected/offer also open check-ins), and so
+    does a closed stage (rejected, withdrawn, ghosted, accepted). Reminders dismissed this way (not by you) come back
+    when the move is undone, and an undrafted thank-you or check-in planned by a wrong move is removed.
 """
 import datetime as dt
 
@@ -18,6 +22,7 @@ STATUSES = ('due', 'drafted', 'done', 'dismissed')
 CHANNELS = ('email', 'linkedin', 'other')
 OPEN = ('due', 'drafted')
 WAITING = (None, 'no_response', 'received')     # still waiting to hear back
+NO_REMINDERS = ('rejected', 'withdrawn', 'ghosted', 'accepted')   # pipeline stages where nothing more is due
 STALE_DAYS = 14          # never plan a follow-up whose due date is already this far in the past (old applications)
 MAX_WORDS = 160          # hard limit for a saved draft (the skill aims for 120)
 DEFAULTS = {'enabled': True, 'after_days': 7, 'second_after_days': 14, 'max': 2, 'min_fit': None}
@@ -37,6 +42,10 @@ CREATE TABLE IF NOT EXISTS followups(
 CREATE INDEX IF NOT EXISTS followups_job ON followups(job_id);
 CREATE INDEX IF NOT EXISTS followups_due ON followups(status, due_at);
 '''
+
+
+COLUMNS = {'followups': {'auto': 'TEXT',              # why the plugin (not the user) dismissed it: outcome | stage
+                         'interview_id': 'INTEGER'}}  # thank_you: the logged interview it is for
 
 
 def config(prof=None):
@@ -59,23 +68,76 @@ def _channel(j):
     return 'linkedin' if j.get('platform') == 'linkedin' and j.get('apply_type') != 'email' else 'email'
 
 
-def _add(c, j, kind, due, channel):
+def _add(c, j, kind, due, channel, interview_id=None):
     t = db.now()
-    fid = c.execute('INSERT INTO followups(job_id,due_at,kind,status,channel,created_at) VALUES(?,?,?,?,?,?)',
-                    (j['id'], due, kind, 'due', channel, t)).lastrowid
+    fid = c.execute('INSERT INTO followups(job_id,due_at,kind,status,channel,created_at,interview_id) VALUES(?,?,?,?,?,?,?)',
+                    (j['id'], due, kind, 'due', channel, t, interview_id)).lastrowid
     db.event(c, j['id'], 'followup', {'followup_id': fid, 'kind': kind, 'due_at': due})
     return fid
 
 
+def _stage(j):
+    try:
+        from features import pipeline
+        return pipeline.effective(j)[0]
+    except Exception:
+        return None
+
+
+def _interviews(c, jid):
+    """Interviews a thank-you makes sense for, in time order: [(id, datetime)]."""
+    try:
+        rows = c.execute("SELECT id, at FROM interviews WHERE job_id=? AND at IS NOT NULL AND kind<>'take_home' AND result<>'cancelled'",
+                         (jid,)).fetchall()
+    except Exception:
+        return []
+    return sorted(((r['id'], K.parse(r['at'])) for r in rows if K.parse(r['at'])), key=lambda x: x[1])
+
+
+def _move(c, f, due):
+    if f['status'] == 'due' and K.parse(f['due_at']) != K.parse(due):
+        c.execute('UPDATE followups SET due_at=? WHERE id=?', (due, f['id']))
+
+
+def _plan_interview(c, j, rows, cfg, now):
+    """Thank-yous and the check-in after a screening or interview."""
+    made, oc = [], j.get('outcome')
+    have = lambda k: [r for r in rows if r['kind'] == k]
+    ivs = _interviews(c, j['id'])
+    base = K.parse(j.get('outcome_at')) or now
+    if oc == 'interview':
+        ty = have('thank_you')
+        if not ivs and not ty:
+            made.append(_add(c, j, 'thank_you', K.iso(base), 'email'))
+        linked = {r['interview_id'] for r in ty if r['interview_id']}
+        free = [r for r in ty if not r['interview_id']]
+        for iid, at in ivs:
+            f = next((r for r in ty if r['interview_id'] == iid), None)
+            if not f and free:               # planned before the interview had a date
+                f = free.pop(0)
+                c.execute('UPDATE followups SET interview_id=? WHERE id=?', (iid, f['id']))
+            if f:
+                _move(c, f, K.iso(at))
+            elif at >= now - dt.timedelta(days=STALE_DAYS):
+                made.append(_add(c, j, 'thank_you', K.iso(at), 'email', iid))
+        for r in ty:                         # its interview was deleted or cancelled
+            if r['interview_id'] in linked - {i for i, _ in ivs} and r['status'] == 'due':
+                c.execute('DELETE FROM followups WHERE id=?', (r['id'],))
+    due = K.iso(max([base, *(at for _, at in ivs)]) + dt.timedelta(days=cfg['after_days']))
+    ci = have('check_in')
+    if not ci:
+        made.append(_add(c, j, 'check_in', due, 'email'))
+    elif ivs:
+        _move(c, ci[-1], due)
+    return made
+
+
 def _plan(c, j, rows, cfg, now):
-    made = []
     have = lambda k: [r for r in rows if r['kind'] == k]
     oc = j.get('outcome')
-    if oc == 'interview' and not have('thank_you'):
-        made.append(_add(c, j, 'thank_you', j.get('outcome_at') or K.iso(now), 'email'))
-    if oc in ('interview', 'assessment') and not have('check_in'):
-        base = K.parse(j.get('outcome_at')) or now
-        made.append(_add(c, j, 'check_in', K.iso(base + dt.timedelta(days=cfg['after_days'])), 'email'))
+    if oc in ('interview', 'assessment'):
+        return _plan_interview(c, j, rows, cfg, now)
+    made = []
     fit = j.get('fit_score')
     if not (cfg['enabled'] and j.get('status') == 'applied' and oc in WAITING and j.get('applied_at')
             and fit is not None and fit >= cfg['min_fit']):
@@ -100,14 +162,35 @@ def _plan(c, j, rows, cfg, now):
 def refresh(job_id=None, now=None):
     """Create the follow-ups that are due by the rules. Idempotent: running it again creates nothing new."""
     cfg, now = config(), now or K.now_dt()
-    made = []
+    made, stopped = [], 0
     with db.connect() as c:
-        sql = ("SELECT id,platform,apply_type,fit_score,status,outcome,outcome_at,applied_at FROM jobs "
-               "WHERE (status='applied' OR outcome IN ('interview','assessment'))" + (' AND id=?' if job_id else ''))
-        for j in c.execute(sql, (job_id,) if job_id else ()).fetchall():
+        sql = ("SELECT * FROM jobs WHERE (status='applied' OR outcome IN ('interview','assessment'))" + (' AND id=?' if job_id else ''))
+        for j in map(dict, c.execute(sql, (job_id,) if job_id else ()).fetchall()):
+            if _stage(j) in NO_REMINDERS:
+                stopped += _stop(c, j['id'], KINDS, 'stage')
+                continue
+            _restore(c, j)
             rows = [dict(r) for r in c.execute('SELECT * FROM followups WHERE job_id=? ORDER BY id', (j['id'],))]
-            made += _plan(c, dict(j), rows, cfg, now)
-    return {'created': len(made), 'ids': made}
+            made += _plan(c, j, rows, cfg, now)
+    return {'created': len(made), 'ids': made, **({'dismissed': stopped} if stopped else {})}
+
+
+def _stop(c, jid, kinds, why):
+    """Dismiss open reminders because of what happened to the job (the user did not dismiss them)."""
+    return c.execute(f"UPDATE followups SET status='dismissed', done_at=?, auto=? WHERE job_id=? AND status IN ('due','drafted') "
+                     f"AND kind IN ({','.join('?' * len(kinds))})", (db.now(), why, jid, *kinds)).rowcount
+
+
+def _restore(c, j):
+    """Bring back what an earlier move stopped, when the job is (again) where that reminder applies, e.g. after an undo."""
+    oc = j.get('outcome')
+    kinds = ('follow_up',) if oc in WAITING else ('check_in', 'thank_you') if oc == 'interview' else ('check_in',) if oc == 'assessment' else ()
+    if oc in WAITING:                        # planned for an interview that did not happen; drafts are kept
+        c.execute("DELETE FROM followups WHERE job_id=? AND kind IN ('thank_you','check_in') AND status='due'", (j['id'],))
+    if kinds:
+        c.execute(f"UPDATE followups SET status=CASE WHEN draft IS NULL THEN 'due' ELSE 'drafted' END, done_at=NULL, auto=NULL "
+                  f"WHERE job_id=? AND status='dismissed' AND auto IS NOT NULL AND kind IN ({','.join('?' * len(kinds))})",
+                  (j['id'], *kinds))
 
 
 def after_outcome(job_id, outcome):
@@ -116,9 +199,9 @@ def after_outcome(job_id, outcome):
     with db.connect() as c:
         if outcome not in WAITING:
             kinds = ('follow_up', 'check_in') if outcome in ('rejected', 'offer') else ('follow_up',)
-            n = c.execute(f"UPDATE followups SET status='dismissed', done_at=? WHERE job_id=? AND status IN ('due','drafted') "
-                          f"AND kind IN ({','.join('?' * len(kinds))})", (db.now(), job_id, *kinds)).rowcount
+            n = _stop(c, job_id, kinds, 'outcome')
     r = refresh(job_id)
+    n += r.get('dismissed', 0)
     return {'dismissed': n, 'created': r['created']} if (n or r['created']) else None
 
 
@@ -168,7 +251,7 @@ def listing(due_only=False, include_closed=False, job_id=None):
 def _set_status(fid, status):
     with db.connect() as c:
         f = get(fid, c)
-        c.execute('UPDATE followups SET status=?, done_at=? WHERE id=?', (status, db.now(), int(fid)))
+        c.execute('UPDATE followups SET status=?, done_at=?, auto=NULL WHERE id=?', (status, db.now(), int(fid)))
         db.event(c, f['job_id'], 'followup', {'followup_id': int(fid), 'kind': f['kind'], 'status': status})
     nxt = refresh(f['job_id']) if status == 'done' else {'created': 0, 'ids': []}
     return {'ok': True, 'followup': get(fid), 'next': nxt['ids']}

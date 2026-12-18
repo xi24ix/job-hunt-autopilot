@@ -60,9 +60,8 @@ function exportBtn(view, params = {}, label = 'Export', cls = 'sm') {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-export]'); if (!b) return;
   const params = safeJson(b.dataset.ep || '{}'), v = b.dataset.export;
-  const done = () => toast('Export downloading. It is saved in your Downloads folder.');
-  menu(b, [{ icon: 'file', label: 'Markdown (.md)', href: exportUrl(v, params, 'md'), download: true, run: done },
-    { icon: 'terminal', label: 'JSON (.json)', href: exportUrl(v, params, 'json'), download: true, run: done }]);
+  menu(b, [{ icon: 'file', label: 'Markdown (.md)', run: () => saveFile(exportUrl(v, params, 'md')) },
+    { icon: 'terminal', label: 'JSON (.json)', run: () => saveFile(exportUrl(v, params, 'json')) }]);
 });
 
 // ---------- platform health ----------
@@ -90,7 +89,7 @@ function healthStrip() {
   const el = $('#queue-health'); if (!el) return;
   const bad = Object.values(S.health || {}).filter(h => h.status !== 'ok');
   el.hidden = !bad.length;
-  el.innerHTML = bad.map(h => `<span class="hs">${ic('alert', 's')}<b>${esc(PLATG(h.platform))}</b> ${healthBadge(h)}${h.reason ? `<span class="quiet">${esc(hReason(h.reason))}</span>` : ''}
+  el.innerHTML = bad.map(h => `<span class="hs${h.status === 'ramping' ? ' calm' : ''}">${ic(h.status === 'ramping' ? 'info' : 'alert', 's')}<b>${esc(PLATG(h.platform))}</b> ${healthBadge(h)}${h.reason ? `<span class="quiet">${esc(hReason(h.reason))}</span>` : ''}
     ${h.status === 'needs_login' ? `<button class="btn sm" type="button" data-resume-p="${esc(h.platform)}">${ic('usercheck', 's')}I've signed in, resume</button>` : ''}</span>`).join('');
 }
 function renderPlatforms() {
@@ -142,7 +141,7 @@ function qualityChips(j) {
   if (j.nat_status === 'unknown' && !out.some(x => /nation|citizen/i.test(x))) out.push(`<a class="qchip attn" href="#jobs/answers" data-absearch="nationality">${ic('help', 's')}Nationals only? Set your nationality</a>`);
   if (j.salary_check && j.salary_check !== 'ok') out.push(salaryChip(j));
   const h = j.platform && healthOf(j.platform);
-  if (h && h.status !== 'ok' && ['tailored', 'queued'].includes(j.status)) out.push(`<span class="qchip ${h.status === 'ramping' ? '' : 'attn'}">${ic('pause', 's')}${esc(PLATG(h.platform))}: ${esc(healthText(h)[2].toLowerCase())}</span>`);
+  if (h && h.status !== 'ok' && ['tailored', 'queued'].includes(j.status)) out.push(`<span class="qchip ${h.status === 'ramping' ? '' : 'attn'}">${ic(h.status === 'ramping' ? 'trend' : 'pause', 's')}${esc(PLATG(h.platform))}: ${esc(healthText(h)[2].toLowerCase())}</span>`);
   return out.length ? `<span class="qchips">${out.join('')}</span>` : '';
 }
 const KO_ICON = { met: ['ok', 'check', 'met'], unmet: ['gap', 'x', 'not met'], unknown: ['attn', 'help', 'not known yet'] };
@@ -164,10 +163,10 @@ async function qualitySection(id) {
   if (q.posted_hours != null) parts.push(`<p class="chk-line">${ic('clock', 's')}${postedLine(q)}<span class="quiet"> (${q.age_basis === 'posted_at' ? 'from the posting date' : 'from when it was found'})</span></p>`);
   if (src.length) {
     parts.push(`<p class="chk-line">${ic('globe', 's')}<span>Also on: ${src.filter(s => s.job_id !== id).map(s => esc(PLAT[s.platform] || s.platform)).join(', ') || '–'}.
-      ${q.apply_url ? `Best way to apply: <a href="${esc(q.apply_url)}" target="_blank" rel="noopener">${esc(ROUTE[q.apply_route] || 'this link')}${ic('ext', 's')}</a>` : ''}</span></p>`);
+      ${web(q.apply_url) ? `Best way to apply: <a href="${esc(web(q.apply_url))}" target="_blank" rel="noopener">${esc(ROUTE[q.apply_route] || 'this link')}${ic('ext', 's')}</a>` : ''}</span></p>`);
   }
   if (q.careers_status) {
-    parts.push(`<p class="chk-line">${ic(q.careers_status === 'listed' ? 'checkc' : 'alert', 's')}<span>${q.careers_status === 'listed' ? 'Listed on the company\'s own careers page' : 'Not found on the company\'s own careers page'}${q.careers_url ? ` · <a href="${esc(q.careers_url)}" target="_blank" rel="noopener">careers page${ic('ext', 's')}</a>` : ''}</span></p>`);
+    parts.push(`<p class="chk-line">${ic(q.careers_status === 'listed' ? 'checkc' : 'alert', 's')}<span>${q.careers_status === 'listed' ? 'Listed on the company\'s own careers page' : 'Not found on the company\'s own careers page'}${web(q.careers_url) ? ` · <a href="${esc(web(q.careers_url))}" target="_blank" rel="noopener">careers page${ic('ext', 's')}</a>` : ''}</span></p>`);
   }
   return parts.length ? `<section><h3>Checks</h3><div class="checks">${parts.join('')}</div></section>` : '';
 }
@@ -291,7 +290,7 @@ function renderBoard() {
   const d = S.pipe, el = $('#board'); if (!d || !el) return;
   const open = d.columns.filter(c => !c.closed), closed = d.columns.filter(c => c.closed);
   const nClosed = closed.reduce((a, c) => a + c.count, 0);
-  $('#pipe-sub').textContent = d.total ? `${d.active} active, ${nClosed} closed. Move jobs by hand as replies come in: drag a card, or use Move to.` : 'Applied jobs land here. Move them by hand as replies come in.';
+  $('#pipe-sub').textContent = d.total ? `${d.active} active, ${nClosed} closed. Move jobs by hand as replies come in: drag a card, or use Move to.` : S.pipeQ ? `No application matches “${S.pipeQ}”. Try another search.` : 'Applied jobs land here. Move them by hand as replies come in.';
   $('#pipe-tools').innerHTML = exportBtn('pipeline', { q: S.pipeQ });
   el.innerHTML = `<div class="board">${open.map(c => pcol(c)).join('')}</div>
     <details class="closed-g"${S.closedOpen ? ' open' : ''}><summary>${ic('chev', 's')}<b>Closed</b><span class="num">${nClosed}</span><span class="quiet">${closed.map(c => `${esc(stageL(c.stage))} ${c.count}`).join(' · ')}</span></summary>
@@ -313,11 +312,12 @@ async function moveStage(id, to, opt = {}) {
     const r = await post(`/api/job/${encodeURIComponent(id)}/stage`, { stage: to, ...(opt.note ? { note: opt.note } : {}) });
     JOBS.set(id, { ...j, stage: to });
     const prep = ['interview', 'final'].includes(to) && !ivpCount(S.prep[id]).n ? ' Use “Prepare for interview” when you are ready.' : '';
-    if (!opt.undo) toast(`Moved ${j.title || 'the job'} to ${stageL(to)}.${prep}`, { action: 'Undo', onAction: () => moveStage(id, from, { undo: true, from: to }).then(() => toast(`Back in ${stageL(from)}`)) });
+    if (!opt.undo) toast(`Moved ${j.title || 'the job'} to ${stageL(to)}.${prep}`, { action: 'Undo', onAction: () => moveStage(id, from, { undo: true, from: to }).then(ok => ok && toast(`Back in ${stageL(from)}`)) });
     S.pipeFocus = id;
     await afterChange();
     if ($('#drawer').open && S.dr?.id === id) drRefresh();
-  } catch (ex) { showError(ex); afterChange(); }
+    return true;
+  } catch (ex) { showError(ex); afterChange(); return false; }
 }
 document.addEventListener('click', e => {
   const m = e.target.closest('[data-moveto]');
@@ -325,7 +325,7 @@ document.addEventListener('click', e => {
   const g = e.target.closest('[data-ghost]');
   if (g) return moveStage(g.dataset.ghost, 'ghosted', { note: 'no reply (suggested on the dashboard)' });
   const k = e.target.closest('[data-keep]');
-  if (k) { const s = ghostKept(); s.add(k.dataset.keep); localStorage.setItem('jh-ghost-keep', JSON.stringify([...s])); renderBoard(); toast('Kept waiting. You can still move it any time.'); return; }
+  if (k) { const s = ghostKept(); s.add(k.dataset.keep); localStorage.setItem('jh-ghost-keep', JSON.stringify([...s])); renderBoard(); if ($('#drawer').open) drRefresh(); toast('Kept waiting. You can still move it any time.'); return; }
   const p = e.target.closest('[data-prep]');
   if (p) buildPrep(p.dataset.prep, p);
 });
@@ -397,13 +397,14 @@ function renderDrawer(j, keepScroll) {
   if (!tabs.some(t => t.k === S.dr.tab)) S.dr.tab = 'details';
   const scroll = keepScroll ? $('.dr-b', d)?.scrollTop : 0;
   const foot = [];
-  if (j.status === 'tailored') foot.push(`<button class="btn primary lg" type="button" data-act="approve" data-id="${esc(j.id)}">${ic('check', 's')}Approve for next session</button>`);
+  if (['tailored', 'queued'].includes(j.status) && !web(j.url)) foot.push(`<button class="btn primary lg" type="button" data-act="done_by_me" data-id="${esc(j.id)}">${ic('usercheck', 's')}I applied myself</button>`);
+  else if (j.status === 'tailored') foot.push(`<button class="btn primary lg" type="button" data-act="approve" data-id="${esc(j.id)}">${ic('check', 's')}Approve for next session</button>`);
   if (j.status === 'queued') foot.push(`<button class="btn lg" type="button" data-act="restore" data-id="${esc(j.id)}">${ic('undo', 's')}Remove approval</button>`);
   if (j.status === 'needs_you') foot.push(`<button class="btn primary lg" type="button" data-act="done_by_me" data-id="${esc(j.id)}">${ic('usercheck', 's')}I applied myself</button>`);
   if (['skipped', 'failed'].includes(j.status)) foot.push(`<button class="btn primary lg" type="button" data-act="restore" data-id="${esc(j.id)}">${ic('undo', 's')}Restore</button>`);
   if (j.status === 'applied' && !j.stage && S.dr.tab !== 'pipeline') foot.push(`<button class="btn lg" type="button" data-drtab="pipeline">${ic('pipeline', 's')}Track in pipeline</button>`);
   if (j.resume_url) foot.push(`<a class="btn lg" href="${esc(j.resume_url)}" target="_blank" rel="noopener">${ic('file', 's')}Resume PDF</a>`);
-  if (j.url) foot.push(`<a class="btn lg" href="${esc(j.url)}" target="_blank" rel="noopener">${ic('ext', 's')}Open posting</a>`);
+  if (web(j.url)) foot.push(`<a class="btn lg" href="${esc(web(j.url))}" target="_blank" rel="noopener">${ic('ext', 's')}Open posting</a>`);
   const canSkip = ['tailored', 'queued', 'needs_you', 'shortlisted', 'maybe'].includes(j.status), canBan = !['applied', 'filtered_out'].includes(j.status);
   if (canSkip || canBan) foot.push(`<button class="btn lg icon ghost" type="button" data-drmore="${esc(j.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="More">${ic('more')}</button>`);
   const st = j.stage || (j.status === 'applied' ? 'applied' : null);
@@ -675,11 +676,11 @@ async function peoplePanel(j) {
       ${run ? `<span class="quiet">${ic('loader', 's spin')} Claude is drafting</span>` : `<button class="btn sm${items.length ? '' : ' primary'}" type="button" data-outreach="${esc(j.id)}">${ic('sparkles', 's')}${items.length ? 'Draft again' : 'Draft outreach'}</button>`}</div>
       ${items.length ? `<ul class="wplist">${items.map(p => `<li class="wp"><div class="wp-h"><b>${esc(p.name)}</b><span class="chip">${esc(REL[p.relation] || p.relation || '')}</span>${p.role ? `<span class="quiet">${esc(p.role)}</span>` : ''}</div>
         ${p.note ? `<p class="muted">${esc(p.note)}</p>` : ''}
-        ${p.profile_url ? `<a class="btn sm" href="${esc(p.profile_url)}" target="_blank" rel="noopener">${ic('ext', 's')}${/\/search\//.test(p.profile_url) ? 'Open the search' : 'Open profile'}</a>` : ''}
+        ${web(p.profile_url) ? `<a class="btn sm" href="${esc(web(p.profile_url))}" target="_blank" rel="noopener">${ic('ext', 's')}${/\/search\//.test(p.profile_url) ? 'Open the search' : 'Open profile'}</a>` : ''}
         ${p.connect_note ? `<div class="wp-d"><span class="quiet">Connection note</span><pre class="draft" id="wpn-${p.id}">${esc(p.connect_note)}</pre><button class="btn sm ghost" type="button" data-copyd="wpn-${p.id}">${ic('copy', 's')}Copy note</button></div>` : ''}
         ${p.message ? `<div class="wp-d"><span class="quiet">Message</span><pre class="draft" id="wpm-${p.id}">${esc(p.message)}</pre><button class="btn sm ghost" type="button" data-copyd="wpm-${p.id}">${ic('copy', 's')}Copy message</button></div>` : ''}</li>`).join('')}</ul>`
         : `<div class="empty">${ic('usercheck')}<b>No warm paths yet</b><p>Claude looks at your employers and schools in facts.yaml and builds people searches at ${esc(j.company)}, with a short note for each.</p></div>`}</section>
-    ${(w.searches || []).length ? `<section><h3>More people searches</h3><ul class="srch">${w.searches.map(s => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.label)}${ic('ext', 's')}</a></li>`).join('')}</ul>
+    ${(w.searches || []).length ? `<section><h3>More people searches</h3><ul class="srch">${w.searches.map(s => `<li><a href="${esc(web(s.url))}" target="_blank" rel="noopener">${esc(s.label)}${ic('ext', 's')}</a></li>`).join('')}</ul>
       ${w.views ? `<p class="quiet">Profile views logged today: ${w.views.today} of ${w.views.day_max}. Keep it light so LinkedIn stays happy.</p>` : ''}</section>` : ''}`;
 }
 document.addEventListener('click', async e => {
@@ -706,7 +707,7 @@ function bankLabel(k) {   // same wording as the answer bank (labels computed in
 function renderQuestionsArea() {
   const p = $('#jobpanel');
   const seg = `<div class="qa-bar"><div class="seg" role="group" aria-label="Show"><button type="button" data-qtab="open" aria-pressed="${S.qTab === 'open'}">Open questions <span class="num">${S.questions.length}</span></button>
-    <button type="button" data-qtab="answers" aria-pressed="${S.qTab === 'answers'}">Answer bank${S.ans ? ` <span class="num">${S.ans.counts.structured - S.ans.counts.ask + S.ans.counts.learned}</span>` : ''}</button></div>
+    <button type="button" data-qtab="answers" aria-pressed="${S.qTab === 'answers'}">Answer bank${S.ans ? ` <span class="num">${abAnswered()}</span>` : ''}</button></div>
     <div class="tools">${S.qTab === 'open' ? exportBtn('questions', { state: 'open' }) : exportBtn('answers')}</div></div><div id="qa-body"></div>`;
   p.innerHTML = seg;
   if (S.qTab === 'answers') return renderBank();
@@ -717,6 +718,8 @@ document.addEventListener('click', async e => {
   location.hash = b.dataset.qtab === 'answers' ? 'jobs/answers' : 'jobs/questions';
 });
 async function loadBank() { S.ans = await api('/api/answers'); return S.ans; }
+// answers that are really there: "Ask me" and empty fields do not count
+const abAnswered = () => S.ans.sections.reduce((n, x) => n + x.items.filter(i => !i.is_ask && !i.empty).length, 0) + S.ans.learned.length;
 const AB_F = [['all', 'All'], ['answered', 'Answered'], ['ask', 'Ask me each time'], ['learned', 'Saved from forms']];
 function abValue(it) {
   if (it.is_ask) return '<span class="chip attn">Ask me each time</span>';
@@ -732,7 +735,7 @@ function renderBank() {
   const learned = d.learned.filter(l => (F === 'all' || F === 'learned' || F === 'answered') && match(l.question, l.answer));
   const secs = F === 'learned' ? [] : d.sections.map(s => ({ ...s, items: s.items.filter(it => (F === 'all' || (F === 'ask' ? it.is_ask : !it.is_ask && !it.empty)) && match(it.label, it.key, Array.isArray(it.value) ? it.value.join(' ') : it.value)) })).filter(s => s.items.length);
   const c = d.counts;
-  b.innerHTML = `<div class="ab-tools"><div class="chips" role="group" aria-label="Filter answers">${AB_F.map(([k, l]) => `<button type="button" class="chip" aria-pressed="${F === k}" data-abf="${k}">${l} <span class="num">${{ all: c.structured + c.learned, answered: c.structured - c.ask + c.learned, ask: c.ask, learned: c.learned }[k]}</span></button>`).join('')}</div>
+  b.innerHTML = `<div class="ab-tools"><div class="chips" role="group" aria-label="Filter answers">${AB_F.map(([k, l]) => `<button type="button" class="chip" aria-pressed="${F === k}" data-abf="${k}">${l} <span class="num">${{ all: c.structured + c.learned, answered: abAnswered(), ask: c.ask, learned: c.learned }[k]}</span></button>`).join('')}</div>
       <label class="search"><span class="sr">Search answers</span>${ic('search')}<input class="input" id="abq" type="search" value="${esc(S.abQ)}" placeholder="Search questions and answers" autocomplete="off"></label>
       <button class="btn primary" type="button" id="ab-add-btn" aria-expanded="${!!S.abAdd}" aria-controls="ab-add">${ic('plus', 's')}Add question</button></div>
     <section class="sheet ab-add" id="ab-add"${S.abAdd ? '' : ' hidden'}><header class="sheet-h"><div><h2>Add a question and its answer</h2><p class="sub">For questions you were asked on a call or a form outside the plugin. It is reused on future forms, even when worded differently.</p></div></header>
@@ -862,9 +865,9 @@ async function loadSettings(force) {
   try {
     const [d] = await Promise.all([api('/api/settings'), loadHealth()]);
     const vals = {}; d.sections.forEach(sec => sec.fields.forEach(f => { vals[f.key] = clone(f.value); }));
-    S.set = { d, vals, orig: clone(vals), fams: famIndexes(d), famDirty: false, errors: S.set?.keepMsg ? S.set.errors : {}, msg: S.set?.keepMsg ? S.set.msg : null };
+    S.set = { d, vals, orig: clone(vals), fams: famIndexes(d), famDirty: false, errors: S.set?.keepMsg ? S.set.errors : {}, msg: S.set?.msg || null };   // a live refresh must not wipe "Saved" and its warnings
     renderSettings();
-  } catch (ex) { showError(ex); }
+  } catch (ex) { if (S.set) showError(ex); else $('#set-form').innerHTML = `<section class="sheet">${cantLoad(ex)}</section>`; }
 }
 $('#settabs')?.addEventListener('click', e => { const b = e.target.closest('[data-stt]'); if (b) location.hash = 'settings' + (b.dataset.stt === 'search' ? '' : '/' + b.dataset.stt); });
 const famIndexes = d => [...new Set(d.sections.find(s => s.key === 'role_families')?.fields.map(f => +f.key.split('.')[1]) || [])];
@@ -989,6 +992,7 @@ document.addEventListener('click', e => {
   }
 });
 async function saveSettings() {
+  $$('#set-form [data-chipadd]').forEach(i => { if (i.value.trim()) addChip(i); });   // typed but not confirmed with Enter
   const st = S.set, keys = setDirtyKeys(), changes = {};
   keys.forEach(k => { changes[k] = st.vals[k]; });
   if (st.famDirty) changes.role_families = st.fams.map(i => ({ label: st.vals[`role_families.${i}.label`], key: st.vals[`role_families.${i}.key`],
@@ -997,6 +1001,7 @@ async function saveSettings() {
   const btn = $('#savebar-save'); btn.classList.add('busy');
   try {
     const r = await post('/api/settings', { changes, profile_version: st.d.profile_version });
+    if (r.ok === false && (r.errors || []).some(x => /changed since you opened/i.test(x.error))) throw new Error('profile.yaml changed, reload');
     if (r.ok === false) {
       st.errors = {}; (r.errors || []).forEach(x => { st.errors[x.key] = x.error; });
       st.msg = `<div class="err set-msg" role="alert"><b>Not saved: ${plural((r.errors || []).length, 'problem')} to fix</b>${(r.errors || []).filter(x => !$(`.sf[data-field="${CSS.escape(x.key)}"]`)).map(x => `<span>${esc(x.error)}</span>`).join('')}</div>`;
@@ -1116,7 +1121,8 @@ async function loadAudit() {
       <div class="tools">${infoTip('The audit only reads. It never changes facts.yaml or a resume. “I have this” asks you to describe where you used it; your answer goes to facts_additions.md for you to review and copy over yourself.', 'How the audit works')}</div></header>
       ${(d.actions || []).length ? `<ol class="actions">${d.actions.map(a => `<li>${esc(a)}</li>`).join('')}</ol>` : ''}</section>
     <section class="sheet" aria-labelledby="au-g"><header class="sheet-h"><div><h2 id="au-g">Top gaps</h2><p class="sub">Asked for often, not in your facts. Only claim what is true.</p></div></header>
-      ${d.gaps.length ? rows(d.gaps) : `<div class="empty">${ic('checkc')}<b>No recurring gaps</b><p>Your facts cover what matched jobs ask for.</p></div>`}</section>
+      ${d.gaps.length ? rows(d.gaps) : !d.jobs_considered ? `<div class="empty">${ic('target')}<b>Nothing to compare yet</b><p>The audit needs scored jobs. Run /job-hunt:daily in Claude Code, then come back.</p></div>`
+      : `<div class="empty">${ic('checkc')}<b>No recurring gaps</b><p>Your facts cover what matched jobs ask for.</p></div>`}</section>
     ${(d.maybe_have || []).length ? `<section class="sheet" aria-labelledby="au-m"><header class="sheet-h"><div><h2 id="au-m">Maybe you have these</h2><p class="sub">Close to something in your facts, worded differently. If they mean the same, use the job's wording in facts.yaml.</p></div></header>${rows(d.maybe_have, true)}</section>` : ''}
     ${(d.strengths || []).length ? `<section class="sheet" aria-labelledby="au-s"><header class="sheet-h"><div><h2 id="au-s">Your proven strengths</h2><p class="sub">In your facts and in demand. Lead with them.</p></div></header>
       <div class="sheet-b"><div class="chips">${d.strengths.map(s => `<span class="chip ok">${ic('check', 's')}${esc(cap1(s.term))} <span class="num">${s.jobs}</span></span>`).join('')}</div></div></section>` : ''}`;
@@ -1284,8 +1290,8 @@ function briefHtml(c, id, j) {
   const facts = [[emp, sz.source], [c.founded && 'Founded ' + c.founded, sv.founded], [c.hq && 'HQ ' + c.hq, sv.hq],
     [own.type && own.type !== 'unknown' && (OWN[own.type] || cap1(own.type)) + (own.ticker ? ` (${own.ticker})` : ''), own.source],
     [c.funding_or_revenue, sv.funding_or_revenue]].filter(x => x[0]);
-  const links = LINKS.filter(([k]) => c.links?.[k]).map(([k, l, i]) => `<a class="btn sm brl" href="${esc(c.links[k])}" target="_blank" rel="noopener noreferrer" title="${esc(host(c.links[k]))}">${ic(i, 's')}${l}</a>`)
-    .concat((c.links?.other || []).map(o => `<a class="btn sm brl" href="${esc(o.url)}" target="_blank" rel="noopener noreferrer" title="${esc(host(o.url))}">${ic('link', 's')}${esc(o.label || host(o.url))}</a>`));
+  const links = LINKS.filter(([k]) => web(c.links?.[k])).map(([k, l, i]) => `<a class="btn sm brl" href="${esc(web(c.links[k]))}" target="_blank" rel="noopener noreferrer" title="${esc(host(c.links[k]))}">${ic(i, 's')}${l}</a>`)
+    .concat((c.links?.other || []).filter(o => web(o.url)).map(o => `<a class="btn sm brl" href="${esc(web(o.url))}" target="_blank" rel="noopener noreferrer" title="${esc(host(o.url))}">${ic('link', 's')}${esc(o.label || host(o.url))}</a>`));
   const list = (h, icn, items) => items.length ? `<div class="br-b"><h5>${ic(icn, 's')}${h}</h5><ul>${items.join('')}</ul></div>` : '';
   const unk = (c.unknowns || []).map(u => BRIEF_L[u] || u.replace(/^links\./, '').replace(/_/g, ' '));
   const why = { partial: 'Only part of the brief could be checked against sources', unavailable: 'The company could not be researched from public sources' }[c.status];
@@ -1298,7 +1304,7 @@ function briefHtml(c, id, j) {
     ${why ? `<p class="note">${ic('info', 's')}<span><b>${why}.</b> ${c.status === 'unavailable' ? 'Nothing could be confirmed, so nothing is shown rather than guessed. Search the company yourself before the interview, or refresh the brief later.'
       : 'Some pages could not be read automatically (LinkedIn often blocks it), so other sources were used. What is shown has a source; the rest is listed as not found.'}</span></p>` : ''}
     <div class="br-grid">
-      ${list('Latest news', 'news', (c.recent_news || []).map(n => `<li><span class="br-d">${esc(n.date ? fmtWhen(n.date) : '')}</span>${n.url ? `<a href="${esc(n.url)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a>` : esc(n.title)}${n.summary ? `<span class="muted">${esc(n.summary)}</span>` : ''}${n.source || n.url ? `<span class="quiet">${esc(n.source || host(n.url))}</span>` : ''}</li>`))}
+      ${list('Latest news', 'news', (c.recent_news || []).map(n => `<li><span class="br-d">${esc(n.date ? fmtWhen(n.date) : '')}</span>${web(n.url) ? `<a href="${esc(web(n.url))}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a>` : esc(n.title)}${n.summary ? `<span class="muted">${esc(n.summary)}</span>` : ''}${n.source || n.url ? `<span class="quiet">${esc(n.source || host(n.url))}</span>` : ''}</li>`))}
       ${list('Products', 'library', (c.products || []).map(x => `<li>${srcTip(esc(typeof x === 'string' ? x : x.name), sv.products)}</li>`))}
       ${list('Leadership', 'usercheck', (c.leadership || []).map(l => `<li><span>${srcTip(`<b>${esc(l.name)}</b>`, l.source)} <span class="muted">${esc(l.role || '')}</span></span></li>`))}
       ${list('Culture', 'sparkles', (c.culture || []).map(x => `<li>${srcTip(esc(typeof x === 'string' ? x : x.text), x.source)}</li>`))}
@@ -1396,7 +1402,7 @@ async function ivpPractice(card) {
   (keep?.matches('[data-ivprac]') ? $('[data-ivprac]', nc) : nc).focus();
   ivpCountUpdate(x.id);
   try { await post(`/api/job/${encodeURIComponent(x.id)}/interview/questions/${encodeURIComponent(x.q.id)}`, { practiced: val }); refreshPrepChips(x.id); }
-  catch (ex) { x.q.practiced = !val; showError(ex); }
+  catch (ex) { x.q.practiced = !val; const c = document.getElementById('ivq-' + x.q.id); if (c) { const t = $('textarea', c)?.value; c.outerHTML = ivqHtml(x.q, x.id); const n = $('#ivq-' + CSS.escape(x.q.id) + ' textarea'); if (n && t != null) n.value = t; } ivpCountUpdate(x.id); showError(ex); }
 }
 function ivpCountUpdate(id) {
   const c = ivpCount(S.ivp[id]);
@@ -1408,7 +1414,7 @@ document.addEventListener('click', e => {
   const an = t.closest('[data-ivans]'); if (an) return ivpToggleAns(an.closest('.ivq'));
   const pr = t.closest('[data-ivprac]'); if (pr) return ivpPractice(pr.closest('.ivq'));
   const cp = t.closest('[data-ivcopy]');
-  if (cp) { const x = ivpQ(cp); if (x?.q) copy(`${x.q.question}\n\n${x.q.answer || ''}${(x.q.points || []).length ? '\n\n' + x.q.points.map(p => '- ' + p).join('\n') : ''}`); return; }
+  if (cp) { const x = ivpQ(cp); if (x?.q) copy(`${x.q.question}\n\n${x.q.answer || ''}${(x.q.points || []).length ? '\n\n' + x.q.points.map(p => '- ' + p).join('\n') : ''}`, true); toast('Question and answer copied'); return; }
   const fu = t.closest('[data-ivfull]'); if (fu) return ivpFull(fu.dataset.ivfull);
   const mo = t.closest('[data-ivmore]'); if (mo) return ivpStart(mo.dataset.ivmore, { more: true, count: 10, focus: null }, mo);
   const fo = t.closest('[data-ivfocus]');
@@ -1424,8 +1430,8 @@ document.addEventListener('click', e => {
       if (await confirmBox({ title: 'Start over?', text: 'This replaces all questions, your answers and practiced marks for this job with a new set of 10.', ok: 'Start over' })) ivpStart(id, { regenerate: true });
     } }]); }
   const ex = t.closest('[data-ivexp]');
-  if (ex) { const u = f => `/api/job/${encodeURIComponent(ex.dataset.ivexp)}/interview/export?format=${f}`, done = () => toast('Export downloading. It is saved in your Downloads folder.');
-    return menu(ex, [{ icon: 'file', label: 'Markdown (.md)', href: u('md'), download: true, run: done }, { icon: 'terminal', label: 'JSON (.json)', href: u('json'), download: true, run: done }]); }
+  if (ex) { const u = f => `/api/job/${encodeURIComponent(ex.dataset.ivexp)}/interview/export?format=${f}`;
+    return menu(ex, [{ icon: 'file', label: 'Markdown (.md)', run: () => saveFile(u('md')) }, { icon: 'terminal', label: 'JSON (.json)', run: () => saveFile(u('json')) }]); }
   const ch = t.closest('[data-ivchat]'); if (ch) return ivpChatPop(ch);
 });
 // "Practice in chat": copy the command, explain what happens (same pattern as Start apply session)

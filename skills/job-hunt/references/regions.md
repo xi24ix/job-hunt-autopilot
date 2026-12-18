@@ -48,7 +48,8 @@ Resumes stay English-only and truthful everywhere.
 ## Australia: `examples/profile-australia.yaml`
 - Boards: SEEK (`daterange=1`), LinkedIn, Indeed AU, employer sites; government roles on APSjobs (manual).
 - Resume: 2–3 pages, no photo; a short cover letter is common. Referees "available on request" unless the form asks.
-- Salary: yearly, often "+ super" (superannuation on top). A$ amounts without a period are read as yearly.
+- Salary: yearly, often "+ super" (superannuation on top). "$" in a job located in Australia is read as A$; amounts without a
+  period are read as yearly.
 - Work rights: forms ask about citizenship, permanent residency or visa (e.g. "full working rights"). Government
   and defence roles needing citizenship or clearance are rejected by the pack (remove if eligible).
 
@@ -75,7 +76,7 @@ Resumes stay English-only and truthful everywhere.
 - Boards: MyCareersFuture (government portal; most posts show a salary range), JobStreet, LinkedIn, Indeed SG,
   employer sites.
 - Resume: 2 pages, no photo needed. Notice periods of 1–2 months are common.
-- Salary: monthly gross in SGD. Expected-salary fields take a monthly figure.
+- Salary: monthly gross in SGD ("$" in a job located in Singapore is read as S$). Expected-salary fields take a monthly figure.
 - Work passes: Employment Pass applicants are assessed by the government (salary and the COMPASS points framework);
   roles marked "Singaporeans/PR only" are rejected by the pack (remove those phrases if the user is a citizen or PR).
 
@@ -99,7 +100,14 @@ Resumes stay English-only and truthful everywhere.
 
 ## Kuwait and the wider Gulf: `examples/profile-kuwait-gulf.yaml`
 The original pack: Kuwait onsite/hybrid plus remote worldwide, with Bayt, GulfTalent, Naukri Gulf and Indeed Kuwait.
+Its role families and skip list are broad: change them to the user's own (lines marked `CHANGE`).
 Kuwaitization makes government roles and many bank roles national-only; see `JH nationalization`.
+
+## "Nationals only" posts, everywhere
+One check handles all of them ("Kuwaiti nationals only", "Nationality: Emirati", "Singaporeans only", "must be a US citizen"):
+filtered with `nationals only (<Country>): ...` when the saved nationality is another one, kept and flagged when it is not
+saved or when permanent residents count too. A phrase on the pack's `hard_reject_phrases` (the Gulf and Singapore packs list
+some) also filters while no nationality is saved; a user who is a national there must save it. "Preferred" never filters. After saving a nationality: `JH nat-check --all`.
 
 ## Salary benchmarks
 `salary_benchmarks` in profile.yaml lets the salary check say "above market" for ranges above the user's own

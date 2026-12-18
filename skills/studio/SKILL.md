@@ -5,8 +5,9 @@ description: Resume Studio worker. Runs one task from the job-hunt dashboard (im
 
 # Resume Studio task
 
-You get a task id, `JH` (the jh.py command), the data folder and a request JSON. When run directly by a user
-(no task id), do the same steps and skip the `task-step`/`task-result` calls.
+You get a task id, `JH` (the jh.py command), `Python`, the data folder and a request JSON. Type `JH` and `Python` exactly as given,
+also where another skill file says `python3`: no other Python may run in a task. When run directly by a user (no task id),
+do the same steps, skip the `task-step`/`task-result` calls, and use `python3` (on Windows, `py` or `python` if that is missing).
 
 **Report progress** as you go, short and human, 4–8 lines per task, e.g.
 `JH task-step <id> 'Reading your resume and LinkedIn PDF'`. The dashboard shows these live.
@@ -24,10 +25,11 @@ If you cannot finish, still call `task-result` with `{"error": "<plain reason an
 
 ## kind: improve
 Goal: a stronger, truthful master resume, plus facts.yaml enriched from all the user's sources.
-1. Read the sources: `uploads` (Read tool for PDF; DOCX via `textutil -convert txt -stdout`), `links`
+1. Read the sources: `uploads` (Read tool for PDF; DOCX as below; old `.doc` or Pages files: ask in the result for a PDF), `links`
    (WebFetch website/portfolio; LinkedIn profile pages need a login and usually fail: if a LinkedIn URL is given and
    fetching fails, say in notes "For LinkedIn, upload your profile PDF (LinkedIn → your profile → More → Save to PDF)"),
-   `notes`, and the existing facts.yaml.
+   `notes`, and the existing facts.yaml. DOCX, on any computer (`Python` = the one you were given):
+   `Python -c "import zipfile,re,sys,html; x=zipfile.ZipFile(sys.argv[1]).read('word/document.xml').decode('utf-8'); print(html.unescape(re.sub('<[^>]+>','',re.sub('</w:p>|<w:br/>|<w:tab/>','\n',x))))" "<file>"`
 2. If facts.yaml is still the sample ("Sample Candidate"), build it from the sources (see `${CLAUDE_PLUGIN_ROOT}/skills/setup/SKILL.md` → resume).
    Otherwise merge: add roles, projects, bullets, skills, education, certifications, links that the sources show and facts.yaml lacks.
    Conflicting facts (dates, titles) → keep facts.yaml, list the conflict in warnings.
@@ -47,9 +49,12 @@ Goal: a base resume for a target role (like having separate PM, AI and BD resume
 1. Read facts.yaml and existing variants. Pick the closest existing variant as a starting point.
 2. Choose and order the groups/bullets that prove this role; write title/sub/summary/core in the role's vocabulary,
    only where true. If the user has little evidence for the role, say so plainly in notes and warnings.
+   Every claim must come from the jobs, skills, education or certifications: wording you put in a variant is not evidence.
 3. Add the variant to facts.yaml under a short key derived from the role (e.g. `DATA_ANALYST`), with `file`
    `<Name>-<Role>`. `JH validate-facts`.
 4. `JH make-resume role <spec> --name <KEY> --task <id>` (spec = `{"base": "<KEY>", "template": "<request template>"}`).
+   A warning "only the variant says so" about wording you just wrote: correct the variant and run it again. About wording the
+   user already had: keep it and repeat it in `warnings` so they can confirm it.
 5. Optionally add a role family to profile.yaml (`role_families`, with 2–4 search queries) **only** if `add_to_search` is true in the request.
 6. task-result.
 
@@ -72,8 +77,8 @@ If the parse check reports hidden text or AI-screener instructions (`hidden_text
 plainly: recruiters treat it as a red flag, and it must be removed before applying.
 1. Keywords from the job description per tailoring.md §1 → `<data>/studio/specs/kw-<id>.json`.
 2. Resume: `resume_id` → find its pdf path with `JH resumes`; or `upload` (a path under the data folder).
-   For a DOCX upload, check its text: convert to txt first, and say the score is for the text only.
-3. `JH ats-file <pdf> <keywords> [--resume <resume_id>]`.
+3. `JH ats-file <pdf or docx> <keywords> [--resume <resume_id>]`. A DOCX is read directly: say the result covers its text only
+   (hidden text and layout are checked on PDFs). `blocked` with no readable text means a scan: say so first, with the fix.
 4. task-result: `{"ats": {"score", "required_pct", "preferred_pct", "gaps", "terms", "parse_checks"}, "notes": "the 3 changes
    that would raise the score most, truthfully (only gaps the user really has evidence for)", "resume_id": <if given>}`.
 

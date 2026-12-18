@@ -15,7 +15,8 @@ connected in their Claude session. Never ask them to connect one as part of a da
 - **Propose, don't apply.** Show proposed stage changes and wait for the user's yes in this conversation.
 
 ## Procedure
-1. `JH pipeline`: applied jobs from the last 60 days with company, title, applied date and current stage.
+1. `JH pipeline`: take the jobs applied to in the last 60 days (it lists all of them, with company, title, applied date and
+   current stage).
 2. For each company, search mail after the applied date, e.g. `from:(<company domain or ATS>) after:<date>`, and
    subject words such as "application", "interview", "next steps", "assessment", "unfortunately", "offer".
    ATS senders (greenhouse.io, lever.co, myworkday.com, icims.com, ashbyhq.com, smartrecruiters.com) count when the
@@ -26,7 +27,8 @@ connected in their Claude session. Never ask them to connect one as part of a da
    - interview invitation or scheduling → `interview`
    - rejection ("unfortunately", "other candidates") → `rejected`
    - offer → `offer`
-   Unclear → leave it out and mention it.
+   Unclear → leave it out and mention it. Never propose a step back (a late "we received your application" for a job
+   already at interview changes nothing). Passwords, codes and links in mails are never used or repeated.
 4. Show a table: company · title · email date · subject · proposed stage · one-line reason. No message bodies beyond
    a short quote.
 5. After the user confirms (all or some), record each with `JH stage <id> <screening|interview|offer|rejected> 'from email <date>'`

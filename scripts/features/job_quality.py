@@ -27,7 +27,9 @@ import yaml
 
 import db
 import paths
+import places
 import rules
+from features import nationalization
 
 COLUMNS = {'jobs': {'risk': 'TEXT', 'risk_flags': 'TEXT', 'eligibility': 'TEXT', 'knockouts': 'TEXT',
                     'dupe_of': 'TEXT', 'sources': 'TEXT', 'careers_url': 'TEXT', 'careers_status': 'TEXT'}}
@@ -42,6 +44,7 @@ DONE = ('applied', 'applying')
 
 # ----------------------------------------------------------------------------------------------- small helpers
 _cache = {}
+EU = places.group('eu')
 
 
 def _yaml(name):
@@ -124,71 +127,16 @@ def _learned_yes(question, c=None):
 
 
 # ------------------------------------------------------------------------------------------ countries & places
-COUNTRIES = {
-    'kuwait': ['kuwaiti', 'kuwait'],
-    'united arab emirates': ['emirati', 'uae', 'emirates', 'united arab emirates', 'u.a.e', 'dubai', 'abu dhabi', 'sharjah'],
-    'saudi arabia': ['saudi', 'saudi arabian', 'ksa', 'saudi arabia', 'riyadh', 'jeddah', 'dammam'],
-    'qatar': ['qatari', 'qatar', 'doha'],
-    'oman': ['omani', 'oman', 'muscat'],
-    'bahrain': ['bahraini', 'bahrain', 'manama'],
-    'egypt': ['egyptian', 'egypt', 'cairo'], 'jordan': ['jordanian', 'jordan', 'amman'], 'lebanon': ['lebanese', 'lebanon'],
-    'iraq': ['iraqi', 'iraq'], 'syria': ['syrian', 'syria'], 'morocco': ['moroccan', 'morocco'], 'tunisia': ['tunisian'],
-    'algeria': ['algerian'], 'palestine': ['palestinian'], 'yemen': ['yemeni'], 'sudan': ['sudanese'], 'libya': ['libyan'],
-    'india': ['indian', 'india'], 'pakistan': ['pakistani', 'pakistan'], 'bangladesh': ['bangladeshi'], 'sri lanka': ['sri lankan'],
-    'nepal': ['nepali', 'nepalese'], 'philippines': ['filipino', 'philippine', 'philippines'], 'iran': ['iranian', 'iran'],
-    'turkey': ['turkish', 'turkey', 'turkiye'], 'united states': ['american', 'us', 'u.s', 'usa', 'u.s.a', 'united states'],
-    'united kingdom': ['british', 'uk', 'u.k', 'united kingdom', 'britain', 'england'], 'canada': ['canadian', 'canada'],
-    'australia': ['australian', 'australia'], 'new zealand': ['new zealander', 'new zealand'], 'ireland': ['irish', 'ireland'],
-    'germany': ['german', 'germany'], 'france': ['french', 'france'], 'netherlands': ['dutch', 'netherlands'],
-    'spain': ['spanish', 'spain'], 'italy': ['italian', 'italy'], 'portugal': ['portuguese', 'portugal'],
-    'belgium': ['belgian'], 'sweden': ['swedish', 'sweden'], 'poland': ['polish', 'poland'], 'greece': ['greek'],
-    'singapore': ['singaporean', 'singapore'], 'malaysia': ['malaysian', 'malaysia'], 'indonesia': ['indonesian'],
-    'china': ['chinese', 'china'], 'japan': ['japanese', 'japan'], 'south korea': ['korean'], 'nigeria': ['nigerian'],
-    'kenya': ['kenyan'], 'south africa': ['south african', 'south africa'], 'ghana': ['ghanaian'], 'brazil': ['brazilian'],
-    'mexico': ['mexican'], 'switzerland': ['swiss', 'switzerland'], 'austria': ['austrian'], 'denmark': ['danish'],
-    'norway': ['norwegian'], 'finland': ['finnish'], 'israel': ['israeli'], 'russia': ['russian'], 'ukraine': ['ukrainian'],
-}
-GCC = {'kuwait', 'united arab emirates', 'saudi arabia', 'qatar', 'oman', 'bahrain'}
-ARAB = GCC | {'egypt', 'jordan', 'lebanon', 'iraq', 'syria', 'morocco', 'tunisia', 'algeria', 'palestine', 'yemen', 'sudan', 'libya'}
-EU = {'germany', 'france', 'netherlands', 'spain', 'italy', 'portugal', 'belgium', 'sweden', 'poland', 'greece', 'ireland',
-      'austria', 'denmark', 'finland'}
-_ALIAS = {a: k for k, al in COUNTRIES.items() for a in al}
-_ISATION = {'kuwaiti': 'kuwait', 'emirati': 'united arab emirates', 'saudi': 'saudi arabia', 'omani': 'oman',
-            'qatari': 'qatar', 'bahraini': 'bahrain'}
-
-
 def _countries(text):
-    """Set of country keys named by a short phrase ('Kuwaiti', 'GCC', 'the UAE'), or None when nothing is recognised."""
-    t = re.sub(r'[^a-z. ]+', ' ', (text or '').lower()).strip()
-    t = re.sub(r'^(the|a|an)\s+', '', t).strip(' .')
-    if not t or len(t.split()) > 5:
-        return None
-    t2 = t[:-1] if t.endswith('s') and t[:-1] in _ALIAS else t
-    if t2 in _ALIAS:
-        return {_ALIAS[t2]}
-    if re.search(r'\bgcc\b|\bgulf\b', t):
-        return set(GCC)
-    if re.search(r'\barabs?\b(?!\s+emirates)', t):
-        return set(ARAB)
-    if re.search(r'\b(eu|eea|european union|europe)\b', t):
-        return set(EU)
-    found = set()
-    for alias, key in _ALIAS.items():   # 'us' only as the whole phrase ("join us" is not the United States)
-        if alias in ('us', 'u.s') or len(alias) < 3:
-            continue
-        if re.search(r'(?<![a-z])' + re.escape(alias) + r's?(?![a-z])', t):
-            found.add(key)
-    return found or None
+    """Set of country keys named by a short phrase ('Kuwaiti', 'GCC', 'the UAE', 'London'), or None when nothing is recognised."""
+    t = (text or '').strip(' .,')
+    return (places.countries(t) or None) if t and len(t.split()) <= 8 else None
 
 
-def _candidate_nationalities():
-    v = _answer('identity.nationality')
-    if _yes(v) is None and (v is None or str(v).strip().upper() in ('', 'ASK')):
-        return None
-    out = set()
-    for part in re.split(r'[,/&;]|\band\b', str(v)):
-        out |= _countries(part) or set()
-    return out or None
+def _candidate_nationalities(prof=None):
+    """Country keys of the saved nationality (the same source as the nationalization filter), or None when not set."""
+    nats, _ = nationalization.candidate_nationality(prof or _yaml('profile.yaml'))
+    return None if nats is None else {nationalization.place_key(k) for k in nats}
 
 
 def _home_country():
@@ -203,44 +151,62 @@ def _home_country():
 
 
 def _job_country(job):
-    cs = _countries(re.sub(r'(?i)\bremote\b:?', ' ', job.get('location') or ''))
-    return next(iter(cs)) if cs and len(cs) == 1 else None
+    return rules.job_country(job)
 
 
 # ============================================================================================ 1. scam & ghost
 _APPS = r'(?:whats\s?app|telegram|signal\s+app|wechat|viber|kik\s+messenger|imo\s+app)'
 _CHAT_HIGH = [
-    re.compile(r'(?:interview|screening|onboarding|assessment)[^.\n]{0,60}\b(?:on|via|over|through|using)\s+(?:a\s+)?'
-               r'(?:' + _APPS + r'|text\s+messag\w*|texting|sms|instant\s+messag\w*|(?:google\s+)?hangouts|chat\s+app)', re.I),
-    re.compile(_APPS + r'\s+(?:interview|screening)', re.I),
+    # the interview itself happens in a chat app or by text (not "run user interviews over WhatsApp")
+    re.compile(r'\b(?:interview|screening|onboarding)\s+(?:process\s+)?(?:will\s+|is\s+|to\s+|may\s+)?(?:be\s+)?'
+               r'(?:(?:held|conducted|done|carried\s+out|scheduled|takes?\s+place)\s+)?(?:via|on|over|through|by|using)\b[^.\n]{0,30}?'
+               r'(?P<app>' + _APPS + r'|text\s+messag\w*|texting|sms|instant\s+messag\w*|(?:google\s+)?hangouts|chat\s+app)', re.I),
+    re.compile(r'(?P<app>' + _APPS + r')\s+(?:chat\s+)?(?:interview|screening)\b', re.I),
 ]
+_CHAT_WORK = re.compile(r'\b(?:users?|customers?|merchants?|clients?|sellers?|leads?|drivers?|patients?|vendors?|suppliers?|partners?|run|conduct|own|'
+                        r'improve|manage|build|design|automate)\s+(?:\w+\s+){0,2}$', re.I)
+_CALL = re.compile(r'\b(?:video|voice|phone|call)\b', re.I)
 _CHAT_MED = [
-    re.compile(r'\b(?:contact|message|text|reach|dm|ping|apply|whatsapp|send\s+(?:your\s+|ur\s+)?(?:cv|resume|cvs)|'
-               r'share\s+(?:your\s+)?(?:cv|resume))\b[^.\n]{0,40}?\b(?:on|via|through|at|to|by|in)\s+(?:our\s+|my\s+|the\s+)?'
+    re.compile(r'\b(?:contact|message|text|reach|dm|ping|whatsapp|send\s+(?:us\s+)?(?:your\s+|ur\s+|the\s+)?(?:updated\s+)?(?:cv|resume|cvs)|'
+               r'share\s+(?:your\s+)?(?:updated\s+)?(?:cv|resume)|apply)\b[^.\n]{0,40}?\b(?:on|via|through|at|to|by|in)\s+(?:our\s+|my\s+|the\s+)?'
                + _APPS, re.I),
     re.compile(_APPS + r'\s*(?:only\s*)?(?:number|no\.?|#|id|contact|me|us|hr)?\s*[:\-]?\s*\+?\d[\d\s\-]{6,}', re.I),
     re.compile(_APPS + r'\s+(?:us|me|hr|the\s+recruiter)\b', re.I),
 ]
+_TO_US = re.compile(r'\b(?:us|me|hr|recruiter|cv|cvs|resume|apply|hiring|your)\b|\+?\d[\d\s\-]{6,}', re.I)
+# Money asked from the applicant. The payer must be the applicant: "reduce processing fees for merchants" is product work.
+_FEE_WORD = (r'(?:registration|processing|application|visa|training|onboarding|placement|recruitment|joining|admin(?:istration|istrative)?|medical|'
+             r'documentation|document|interview|equipment|enrol(?:l)?ment|security|background\s+check)\s+(?:processing\s+)?(?:fees?|charges?|deposit)')
+_MONEY = (r'(?:[$€£₹]\s?\d[\d,.]*|\b(?:usd|aed|kwd|kd|sar|qar|omr|bhd|inr|rs\.?|eur|gbp|sgd|aud|cad|pkr|php|dhs?)\s?\d[\d,.]*|'
+          r'\d[\d,.]*\s?(?:usd|aed|kwd|sar|qar|omr|bhd|inr|eur|gbp|dollars?)\b)')
+_YOU = r'(?:you|applicants?|(?:selected\s+|successful\s+|shortlisted\s+|all\s+)?candidates?|new\s+(?:hires|joiners)|joiners?)'
 _FEE = [
-    re.compile(r'\b(?:registration|processing|application|visa|training|onboarding|placement|recruitment|joining|'
-               r'admin(?:istration|istrative)?|medical|documentation|document|interview|equipment|enrol(?:l)?ment)\s+'
-               r'(?:fees?|charges?|deposit|payment)\b', re.I),
-    re.compile(r'\b(?:refundable|security|registration|initial|small)\s+deposit\b|\bdeposit\s+(?:of\s+)?(?:\$|usd|aed|kwd|sar|qar|'
-               r'omr|bhd|inr|rs\.?|€|£)\s?\d', re.I),
-    re.compile(r'\bpay\s+(?:a\s+|the\s+|an\s+)?(?:small\s+|one[- ]time\s+|refundable\s+|nominal\s+)?(?:fee|deposit)s?\b', re.I),
-    re.compile(r'\b(?:you|candidates?|applicants?|selected\s+candidates?)\s+(?:will\s+)?(?:need\s+to|must|have\s+to|are\s+required\s+to|'
-               r'should)\s+(?:pay|purchase|buy)\b', re.I),
-    re.compile(r'\b(?:purchase|buy)\s+(?:your\s+own\s+|a\s+)?(?:starter\s+kit|software\s+package|training\s+package)\b', re.I),
-    re.compile(r'\bfees?\s+(?:is|are|will\s+be)?\s*(?:required|payable|applicable|to\s+be\s+paid)\b', re.I),
+    re.compile(_FEE_WORD + r'\s*(?:of\s+|:\s*|is\s+|-\s*)?(?:only\s+)?' + _MONEY, re.I),
+    re.compile(r'\b(?:an?|the|small|one[- ]time|(?:non[- ])?refundable|nominal)\s+' + _FEE_WORD + r'\s+(?:is|will\s+be|must\s+be|applies|has\s+to\s+be)\s+'
+               r'(?:required|payable|charged|paid|due|applicable|collected)\b', re.I),
+    re.compile(r'\b(?:refundable|initial|small)\s+deposit\b(?=[^.\n]{0,80}\b(?:training|equipment|laptop|start|secure|position|job|' + _YOU + r')\b)', re.I),
+    re.compile(r'\b' + _YOU + r'\s+(?:will\s+|shall\s+)?(?:need\s+to|must|have\s+to|are\s+(?:required|asked)\s+to|should)\s+(?:first\s+)?'
+               r'(?:pay|purchase|buy|deposit|transfer|send)\s+(?:for\s+|us\s+)?(?:an?\s+|the\s+|your\s+(?:own\s+)?)?(?:\w+[- ]){0,3}?'
+               r'(?:fees?\b|deposits?\b|money\b|kits?\b|software\b|training\b|equipment\b|visa\b|uniform\b|' + _MONEY + r')', re.I),
+    re.compile(r'\b(?:cheque|check)\s+to\s+(?:buy|purchase|deposit)\b|\b(?:mail|send)\s+you\s+a\s+(?:cheque|check)\b', re.I),
+    re.compile(r'\b(?:purchase|buy)\s+(?:your\s+own\s+|an?\s+|the\s+)?(?:starter\s+kit|software\s+package|training\s+package|gift\s+cards?)\b', re.I),
 ]
+_FEE_WORK = re.compile(r'\b(?:merchants?|customers?|users?|clients?|tenants?|landlords?|students?|patients?|sellers?|buyers?|members?|reduce|optimi[sz]e|'
+                       r'design|collect|calculate|reconcile|automate|pricing|revenue)\b[^.\n]{0,60}$', re.I)
+# "We never ask candidates for money or bank details": a warning against fraud, not fraud
+_WARNING = re.compile(r"\b(?:never|beware|fraud\w*|scam\w*|fake|suspicious|report\s+(?:it|this|them)|if\s+(?:any(?:one|body)|someone|you\s+are\s+asked)|"
+                      r"(?:do|does|will|would|shall)\s*(?:not|n['’]?t)\s+(?:\w+\s+){0,2}(?:ask|request|charge|require|collect|accept|demand|take)|"
+                      r"won['’]?t\s+(?:\w+\s+){0,2}(?:ask|request|charge|require))\b", re.I)
 _NEG_BEFORE = re.compile(r'\b(?:no|never|not|free\s+of|without|zero|don\'?t|do\s+not|won\'?t|will\s+not)\b[^.\n]{0,25}$', re.I)
-_COVERED_AFTER = re.compile(r'^[^.\n]{0,45}\b(?:paid|covered|provided|reimbursed|borne|sponsored|handled)\s+by\s+'
+_COVERED_AFTER = re.compile(r'^[^.\n]{0,45}\b(?:paid|covered|provided|reimbursed|borne|sponsored|handled|refunded)\s+by\s+'
                             r'(?:the\s+)?(?:company|employer|us|client|organi[sz]ation)\b', re.I)
 _COVERED_AFTER2 = re.compile(r'^\s*(?:,\s*)?(?:is\s+|are\s+|will\s+be\s+)?(?:company[- ]paid|free|waived|covered|reimbursed|included)\b', re.I)
 _REQ_CTX = r'(?:send|provide|share|submit|forward|attach|email|upload|whatsapp|along\s+with|together\s+with|copy\s+of|need\s+your|require\s+your|include)'
-_BANK = re.compile(_REQ_CTX + r'[^.\n]{0,60}?\b(bank\s+(?:account\s+)?(?:details|information|info|number|statement)s?|'
-                   r'account\s+number|routing\s+number|iban|credit\s+card|debit\s+card|card\s+details|'
-                   r'social\s+security\s+(?:number|no)|ssn)\b', re.I)
+_BANK_WHAT = (r'(?:bank\s+(?:account\s+)?(?:details|information|info|number|statement)s?|account\s+number|routing\s+number|iban|credit\s+card|debit\s+card|'
+              r'card\s+details|social\s+security\s+(?:number|no)|ssn)')
+_BANK = re.compile(_REQ_CTX + r'[^.\n]{0,60}?\b(?:your|ur)\s+(?:\w+\s+){0,2}' + _BANK_WHAT + r'\b|' +
+                   _REQ_CTX + r'\s+(?:us\s+)?' + _BANK_WHAT + r'\b(?=[^.\n]{0,60}\b(?:cv|resume|application|apply|onboarding)\b)', re.I)
+_AFTER_OFFER = re.compile(r'\b(?:after|once|upon|following)\b[^.\n]{0,40}\b(?:offer|hired?|hiring|join\w*|contract|employ\w*|start\s+date)\b|\bpayroll\b', re.I)
 _ID = re.compile(r'(?:' + _REQ_CTX + r'[^.\n]{0,60}?\b(passport|national\s+id|id\s+card|civil\s+id|emirates\s+id|iqama|'
                  r'identity\s+(?:card|document)|driv(?:ing|er\'?s?)\s+licen[cs]e)\b)|'
                  r'\b(?:your|ur)\s+(passport|national\s+id|civil\s+id|emirates\s+id|iqama|id\s+card)\s+(?:copy|copies|scan|photo)\b', re.I)
@@ -256,9 +222,7 @@ _BIG = re.compile(r'\b\d{1,3}(?:,\d{3})+\+?\s+(?:employees|staff|people|professi
                   r'listed\s+on\s+the|offices\s+in\s+\d+|operations\s+in\s+\d+|presence\s+in\s+\d+\s+countries', re.I)
 _BIG_NAME = re.compile(r'\b(?:bank|group|holding|holdings|corporation|plc|international|airways|airlines|telecom|'
                        r'petroleum|oil|energy|university|ministry|hospital|insurance|authority|consulting)\b', re.I)
-# Rough USD per unit, only to spot salaries far above any normal range for the title (not for comparisons with floors).
-USD = {'USD': 1, 'KWD': 3.25, 'BHD': 2.65, 'OMR': 2.6, 'AED': 0.272, 'SAR': 0.267, 'QAR': 0.275, 'EUR': 1.08, 'GBP': 1.27,
-       'INR': 0.012}
+USD = rules.FX
 _LEVEL_ENTRY = re.compile(r'\b(?:intern|internship|junior|jr|entry|trainee|graduate|fresher|assistant|clerk|receptionist|'
                           r'cashier|data\s+entry|customer\s+service|call\s+cent(?:er|re)|helper|packer|warehouse|driver|'
                           r'part[- ]time|work\s+from\s+home)\b', re.I)
@@ -268,52 +232,62 @@ _SAL_SNIP = re.compile(r'\b(?:earn(?:ings?)?|salary|income|pay(?:ing)?\s+(?:up\s
 _APPLICANT = re.compile(r'\b(?:your|ur|cv|cvs|resume|application|applying|applicants?|candidates?)\b', re.I)
 
 
-def _monthly(text):
-    amt, cur = rules._salary_monthly(text)
-    if not amt:
-        return None, None
-    t = text.lower()
-    if not re.search(r'year|annual|annum|/yr|p\.a|hour|/hr|month|/mo|monthly', t):
-        if re.search(r'per\s+day|a\s+day|/day|daily', t):
-            amt *= 22
-        elif re.search(r'per\s+week|a\s+week|/week|weekly', t):
-            amt *= 4.33
-        elif cur in ('USD', 'EUR', 'GBP') and amt >= 30000:
-            amt /= 12           # "$120,000" with no period is an annual figure
-    return amt, cur
-
-
 def _salary_flag(job):
     title = job.get('title') or ''
     cap = 80000 if _LEVEL_EXEC.search(title) else 8000 if _LEVEL_ENTRY.search(title) else \
         40000 if _LEVEL_SENIOR.search(title) else 25000
+    country = rules.job_country(job)
     texts = [job.get('salary_text') or ''] + [m.group(0) for m in _SAL_SNIP.finditer(job.get('description') or '')]
     for t in texts:
-        if not t:
-            continue
-        amt, cur = _monthly(t)
-        if amt and cur in USD and amt * USD[cur] > cap:
-            usd = round(amt * USD[cur])
+        s = rules.parse_salary(t, country) if t else None
+        if s and s['currency'] in USD and s['_monthly'] * USD[s['currency']] > cap:
+            usd = round(s['_monthly'] * USD[s['currency']])
             return {'code': 'salary_outlier', 'severity': 'medium', 'kind': 'scam',
                     'text': f'pay far above the usual range for this title (~{usd:,} USD/month)', 'evidence': t.strip()[:160]}
     return None
 
 
-def _first(patterns, text, skip_negated=False):
-    for rx in patterns:
+def _sentence(text, m):
+    a, b = rules._sentence(text, m.start(), m.end())
+    return text[a:b]
+
+
+def _fee_request(text):
+    """The applicant is asked to pay something (not product work about fees, not a fraud warning, not paid by the employer)."""
+    for rx in _FEE:
         for m in rx.finditer(text):
-            if skip_negated:
-                before, after = text[max(m.start() - 40, 0):m.start()], text[m.end():m.end() + 60]
-                if _NEG_BEFORE.search(before) or _COVERED_AFTER.search(after) or _COVERED_AFTER2.search(after):
-                    continue
+            before, after = text[max(m.start() - 60, 0):m.start()], text[m.end():m.end() + 60]
+            if _NEG_BEFORE.search(before) or _COVERED_AFTER.search(after) or _COVERED_AFTER2.search(after) or \
+                    _FEE_WORK.search(before) or _WARNING.search(_sentence(text, m)):
+                continue
             return m
+    return None
+
+
+def _chat_interview(text):
+    """(match, severity) for an interview held in a chat app. A WhatsApp video or voice call is common in many countries: medium."""
+    for rx in _CHAT_HIGH:
+        for m in rx.finditer(text):
+            if _CHAT_WORK.search(text[max(m.start() - 40, 0):m.start()]):
+                continue
+            call = m.group('app').lower().startswith('whats') and _CALL.search(text[m.start():m.end() + 40])
+            return m, 'medium' if call else 'high'
+    return None, None
+
+
+def _chat_contact(text):
+    for rx in _CHAT_MED:
+        for m in rx.finditer(text):
+            if _TO_US.search(text[m.start():m.end() + 25]):
+                return m
     return None
 
 
 def _req_match(rx, text):
     """A document/bank request aimed at the applicant (not, say, an HR job that handles employees' passports)."""
     for m in rx.finditer(text):
-        if _NEG_BEFORE.search(text[max(m.start() - 40, 0):m.start()]):
+        s = _sentence(text, m)
+        if _NEG_BEFORE.search(text[max(m.start() - 40, 0):m.start()]) or _WARNING.search(s) or _AFTER_OFFER.search(s):
             continue
         if _APPLICANT.search(m.group(0)) or _APPLICANT.search(text[max(m.start() - 30, 0):m.start()]):
             return m
@@ -331,11 +305,12 @@ def scam_flags(job, prof=None, c=None):
         flags.append({'code': code, 'severity': severity, 'kind': kind, 'text': msg,
                       'evidence': evidence if evidence is not None else (_snip(text, m) if m else '')})
 
-    if (m := _first(_CHAT_HIGH, text)):
-        add('off_platform_interview', 'high', 'interview or screening over a chat app / text messages', m)
-    elif (m := _first(_CHAT_MED, text)):
+    m, sev = _chat_interview(text)
+    if m:
+        add('off_platform_interview', sev, 'interview or screening over a chat app / text messages', m)
+    elif (m := _chat_contact(text)):
         add('off_platform_chat', 'medium', 'asks to move to WhatsApp/Telegram/personal chat before any interview', m)
-    if (m := _first(_FEE, text, skip_negated=True)):
+    if (m := _fee_request(text)):
         add('fee_requested', 'high', 'asks the applicant to pay (fee, deposit, training, visa or kit)', m)
     if (m := _req_match(_BANK, text)):
         add('bank_details', 'high', 'asks for bank/card details or a social security number before any offer', m)
@@ -357,7 +332,7 @@ def scam_flags(job, prof=None, c=None):
     if (f := _salary_flag(job)):
         flags.append(f)
     if len(re.sub(r'\s+', ' ', desc).strip()) < 300 and (m := _URGENT.search(text)):
-        add('vague_urgent', 'medium', 'very short description with "immediate joining"/urgent hiring', m)
+        add('vague_urgent', 'medium', 'very short description with "immediate joining"/urgent hiring', m, kind='quality')
     if job.get('posted_at') and (pd := _parse_dt(job['posted_at'])):
         days = (_now() - pd).total_seconds() / 86400
         lim = ((p.get('thresholds') or {}).get('max_posting_age_days'))
@@ -388,7 +363,7 @@ def risk_level(flags):
 # ================================================================================ 2. eligibility / knockouts
 _PREF = re.compile(r'\b(?:prefer(?:red|ably|ence|able)?|(?:is\s+|are\s+|a\s+|big\s+|huge\s+)plus|nice[- ]to[- ]have|'
                    r'advantage(?:ous)?|an\s+asset|desirable|desired|bonus|ideally|would\s+be\s+(?:great|good|beneficial|nice)|'
-                   r'beneficial|good[- ]to[- ]have|optional|not\s+required|not\s+mandatory|not\s+essential)\b', re.I)
+                   r'beneficial|good[- ]to[- ]have|optional|welcome|helpful|not\s+needed|not\s+required|not\s+mandatory|not\s+essential)\b', re.I)
 _STRICT = re.compile(r'\b(?:required|requirement|requires|must|mandatory|minimum|at\s+least|essential|necessary|'
                      r'need(?:ed)?\s+to\s+(?:have|hold|be)|compulsory|only|eligible|eligibility|cannot|unable|not\s+able|'
                      r'will\s+not|no\s+(?:visa\s+)?sponsorship)\b', re.I)
@@ -409,9 +384,18 @@ _MARKER_ONLY = re.compile(r'\s*(?:which|that|this|it)?\s*(?:is|are|would\s+be|wi
                           r'advantageous|asset|preferred|desirable|desired|bonus|nice\s+to\s+have|beneficial)\s*[.!)]*\s*', re.I)
 
 
+# Headings that really mean "you must have these". Under "About you" or "Qualifications" a gap is noted, never a reason to drop.
+_HEAD_MUST = re.compile(r'requirement|required|must[- ]have|minimum|essential|mandatory|eligibility', re.I)
+_ABBR = [(re.compile(r'\bU\.\s?S\.(?:\s?A\.)?'), 'US'), (re.compile(r'\bU\.\s?K\.'), 'UK'), (re.compile(r'\bU\.\s?A\.\s?E\.?'), 'UAE'),
+         (re.compile(r'\b(e\.g|i\.e|etc|min|approx)\.', re.I), r'\1')]
+
+
 def _clauses(text):
     """[(clause, strict, preferred, marker, sentence)] with the section (requirements / preferred / other) carried across
     list items. preferred = in a "nice to have" section or marked preferred; marker = the clause itself says so."""
+    text = text or ''
+    for rx, to in _ABBR:
+        text = rx.sub(to, text)
     items = []
     for line in re.split(r'\n+', text or ''):
         bits = re.split(r'\s*[•·▪●◦■►✓✔]\s*|\s+[-*]\s+(?=[A-Z])', line)
@@ -431,7 +415,8 @@ def _clauses(text):
         kind = None
         if head is not None:
             kind = None if (_CONTENT.search(head) and not body) else \
-                'preferred' if _HEAD_PREF.search(head) else 'required' if _HEAD_REQ.search(head) else \
+                'preferred' if _HEAD_PREF.search(head) else 'required' if _HEAD_MUST.search(head) else \
+                'listed' if _HEAD_REQ.search(head) else \
                 'other' if _HEAD_OTHER.search(head) else None
             if kind:
                 section = kind
@@ -456,18 +441,7 @@ def _clauses(text):
     return out
 
 
-# --- requirement patterns
-_NAT = [
-    re.compile(r'\b([a-z]+(?:\s+[a-z]+)?)\s+nationals?\s+only\b', re.I),
-    re.compile(r'\bonly\s+(?:for\s+|open\s+to\s+)?([a-z]+(?:\s+[a-z]+)?)\s+(?:nationals?|citizens)\b', re.I),
-    re.compile(r'\b(?:open|available|restricted|limited)\s+(?:only\s+)?to\s+([a-z]+(?:\s+[a-z]+)?)\s+(?:nationals?|citizens)\b', re.I),
-    re.compile(r'\bnationals?\s+of\s+([a-z]+(?:\s+[a-z]+)?)\s+only\b', re.I),
-    re.compile(r'\bnationality\s*[:\-]\s*([a-z][a-z ]{2,30}?)(?=\s*(?:$|[,.;\n|]|\s+(?:gender|location|age|salary)\b))', re.I),
-    re.compile(r'\b(kuwaiti|emirati|saudi|omani|qatari|bahraini)s\s+only\b', re.I),
-    re.compile(r'\b(locals?)\s+only\b', re.I),
-]
-_ISATION_RX = re.compile(r'\b(kuwaiti|emirati|saudi|omani|qatari|bahraini)[sz]ation\b', re.I)
-_NAT_ANY = re.compile(r'^(?:any|all|open|unspecified|not\s+specified|no\s+preference|any\s+nationality|all\s+nationalities)\b', re.I)
+# --- requirement patterns (nationality and citizenship: features/nationalization.py)
 _AUTH = re.compile(r'\b(?:authori[sz]ed|authori[sz]ation|eligible|eligibility|right|permitted|legally\s+able|permission)\s+to\s+'
                    r'work\s+in\s+(?:the\s+)?([a-z .]{2,30}?)(?=\s+(?:without|with|and|is|are|for|as|on|at|by|or|now|today)\b|'
                    r'[,.;()]|$)', re.I)
@@ -476,9 +450,6 @@ _PERMIT = re.compile(r'\b(?:valid|current|existing|transferable)\s+(?:([a-z]{2,1
                      r'(?=[,.;()]|\s+(?:is|are|required|and|or)\b|$))?', re.I)
 _NO_SPONSOR = re.compile(r'\b(?:no|not|unable\s+to|cannot|can\'?t|will\s+not|won\'?t|do\s+not|don\'?t|does\s+not)\s+'
                          r'(?:\w+\s+){0,3}sponsor(?:ship)?\b|\bsponsorship\s+(?:is\s+)?(?:not\s+)(?:available|provided|offered)', re.I)
-_CITIZEN = re.compile(r'\b(?:must\s+(?:be|hold)\s+(?:a\s+|an\s+)?)?([a-z.]{2,15})\s+citizen(?:s|ship)?\b(?=[^.\n]{0,25}'
-                      r'(?:only|required|mandatory|is\s+a\s+must))|\bmust\s+(?:be|hold)\s+(?:a\s+|an\s+)?([a-z.]{2,15})\s+'
-                      r'citizen(?:ship)?\b|\bcitizens?\s+only\b|\bcitizenship\s+(?:is\s+)?required\b', re.I)
 _CLEAR = re.compile(r'\b(?:(?:active|current|valid)\s+)?(?:top\s+secret|ts/sci|secret|security|sc|dv|nv1|nv2|baseline|'
                     r'public\s+trust|government)\s+clearance\b', re.I)
 _CLEAR_OBTAIN = re.compile(r'\b(?:ability|able|eligible|willing(?:ness)?)\s+to\s+(?:obtain|get|acquire|hold)\b|\beligib\w+\s+for\b', re.I)
@@ -489,7 +460,9 @@ _PROF_LIC = re.compile(r'\b(?:licensed|registered|chartered)\s+(professional\s+e
                        r'bar|medical|nursing|pharmacy|engineering|professional|practicing|practising|teaching)\s+'
                        r'(?:licen[cs]e|registration)\b|\badmitted\s+to\s+(?:the\s+)?bar\b', re.I)
 _DEG = [(4, re.compile(r'\b(?:ph\.?\s?d|doctorate|doctoral\s+degree)\b', re.I)),
-        (3, re.compile(r'\b(?:master\'?s?|m\.?sc|mba|m\.b\.a|m\.?eng|postgraduate\s+degree|graduate\s+degree)\b', re.I)),
+        # "Scrum Master", "master data" and "master new tools" are not degrees
+        (3, re.compile(r'(?<!scrum )\b(?:master[\'’]?s|master\s+(?:degree|of\s+(?:science|arts|business|engineering|technology|public|laws?)|in\s)|'
+                       r'm\.?sc|mba|m\.b\.a|m\.?eng|m\.?tech|postgraduate\s+degree|graduate\s+degree)\b', re.I)),
         (2, re.compile(r'\b(?:bachelor\'?s?|b\.?sc|b\.?eng|b\.?tech|undergraduate\s+degree|university\s+degree|'
                        r'college\s+degree|4[- ]year\s+degree)\b', re.I)),
         (1, re.compile(r'\b(?:diploma|associate\'?s?\s+degree)\b', re.I)),
@@ -498,8 +471,13 @@ _DEG_GENERIC = re.compile(r'\bdegree\b', re.I)
 _DEG_FACT = _DEG[:2] + [(3, re.compile(r'\b(?:ms|ma|m\.s|m\.a)(?![a-z])\.?\s+(?:in|of)\b', re.I)),
                         (2, re.compile(r'\b(?:bs|ba|b\.s|b\.a)(?![a-z])', re.I)), _DEG[2], (2, _DEG_GENERIC)] + _DEG[3:]
 LEVEL_NAME = {4: 'doctorate', 3: "master's degree", 2: "bachelor's degree", 1: 'diploma', 0: 'high school'}
-_EQUIV = re.compile(r'\bor\s+(?:an?\s+)?equivalent\b|\bor\s+(?:relevant|related|comparable)\s+(?:work\s+)?experience\b|'
-                    r'\bequivalent\s+(?:practical\s+)?experience\b', re.I)
+_EQUIV = re.compile(r'\bor\s+(?:an?\s+)?(?:\w+\s+)?equivalent\b|\bor\s+(?:\w+\s+){0,2}(?:work\s+)?experience\b|\bor\s+(?:a\s+)?similar\b|\bin\s+lieu\b|'
+                    r'\bequivalent\s+(?:practical\s+|work\s+)?experience\b|\bor\s+(?:at\s+least\s+)?\d+\s*\+?\s*(?:years?|yrs?)\b|'
+                    r'\d\s*\+?\s*(?:years?|yrs?)\b[^.;\n]{0,60}\bor\b', re.I)
+_CERT_OPEN = re.compile(r'\bor\s+(?:an?\s+)?(?:similar|equivalent|comparable|related|other|relevant)\b|\bsuch\s+as\b|\be\.?g\b|\blike\b|\betc\b', re.I)
+# abbreviations that mean something else in marketing, sales or engineering posts ("cost per acquisition")
+_CERT_AMBIGUOUS = {'CPA', 'CMA', 'CSM', 'PSM', 'FRM', 'PHR', 'LEED', 'SAFe', 'CEH'}
+_CERT_CONTEXT = re.compile(r'\b(?:certif\w*|licen[cs]\w*|chartered|accredit\w*|qualified|accountant|accounting|audit\w*)\b', re.I)
 CERTS = ['PMP', 'PgMP', 'CAPM', 'PMI-ACP', 'PMI-RMP', 'PRINCE2', 'CSM', 'CSPO', 'PSM', 'PSPO', 'SAFe', 'ITIL', 'CISSP', 'CISM',
          'CISA', 'CEH', 'OSCP', 'CCNA', 'CCNP', 'CCIE', 'CPA', 'CFA', 'ACCA', 'CMA', 'FRM', 'CIMA', 'SHRM-CP', 'SHRM-SCP', 'SHRM',
          'CIPD', 'PHR', 'SPHR', 'Six Sigma', 'NEBOSH', 'IOSH', 'TOGAF', 'COBIT', 'CIPS', 'CSCP', 'CPIM', 'CIPP', 'LEED', 'CBAP',
@@ -513,19 +491,29 @@ LANGS = ['arabic', 'english', 'french', 'german', 'spanish', 'italian', 'portugu
          'farsi', 'urdu', 'hindi', 'mandarin', 'chinese', 'cantonese', 'japanese', 'korean', 'tagalog', 'malay', 'indonesian',
          'hebrew', 'swedish', 'polish', 'greek', 'bengali', 'tamil', 'malayalam', 'swahili', 'vietnamese', 'thai']
 _LANG_RX = re.compile(r'\b(' + '|'.join(LANGS) + r')\b', re.I)
-_LANG_CTX = re.compile(r'\b(?:fluen\w*|proficien\w*|native|bilingual|speak\w*|spoken|written|verbal|language|command\s+of|'
-                       r'business[- ]level|working\s+knowledge|mother\s+tongue|communication)\b', re.I)
+_LANG_CTX = re.compile(r'\b(?:fluen\w*|proficien\w*|native|bilingual|speak\w*|spoken|written|verbal|languages?|command|business[- ]level|'
+                       r'knowledge|mother\s+tongue|communication\s+skills|communicate|[abc][12])\b', re.I)
+_LANGS_ALT = '(?:' + '|'.join(LANGS) + ')'
+_LANG_BEFORE = re.compile(r'\b(?:fluen\w*|proficien\w*|native|bilingual|speak\w*|spoken|written|verbal|languages?|command|mother\s+tongue|'
+                          r'knowledge\s+of|communicat\w+(?:\s+skills)?(?:\s+\w+){0,2}\s+in|business[- ]level|[abc][12])\b[^.;\n]{0,45}$', re.I)
+_LANG_AFTER = re.compile(r'^(?:\s*(?:,|/|&|and|or)\s*(?:\w+\s+)?' + _LANGS_ALT + r')*\W{0,3}(?:(?:language|speak\w*|fluen\w*|proficien\w*|skills|native|'
+                         r'level)\b|[abc][12]\b|(?:is\s+|are\s+)?(?:required|mandatory|essential|a\s+must)\b)', re.I)
+_LANG_THING = re.compile(r'^(?:\s*(?:,|/|&|and|or)\s*' + _LANGS_ALT + r')*[\s-]+(?:speaking\s+)?(?:markets?|teams?|customers?|clients?|laws?|offices?|compan\w+|'
+                         r'labou?r|subsidiar\w+|regions?|operations|regulat\w+|tax|gaap|culture|colleagues|stakeholders|business|entity|government|'
+                         r'partners?|users?|authorities|cuisine|economy|public|content|version|website)\b', re.I)
 _LANG_HIGH = re.compile(r'\b(?:fluen\w*|native|bilingual|mother\s+tongue|excellent|full\s+professional)\b', re.I)
 _LANG_LOW = re.compile(r'\b(?:basic|beginner|elementary|limited|a1|a2|learning)\b', re.I)
 _YEARS = re.compile(r'(?:(?:minimum|min\.?)\s+(?:of\s+)?|at\s+least\s+|over\s+|more\s+than\s+)?(\d{1,2})\s*(?:\+|plus)?\s*'
-                    r'(?:(?:-|–|to)\s*\d{1,2}\s*)?\+?\s*(?:years?|yrs?)\b', re.I)
+                    r'(?:(?:-|–|—|to)\s*\d{1,2}\s*)?\+?\s*(?:years?|yrs?)\b', re.I)
 _EXP_CTX = re.compile(r'\bexperience\b|\bexp\b|\byears?\s+(?:in|of|working|as)\b|\btrack\s+record\b', re.I)
 _NOT_CANDIDATE = re.compile(r'\b(?:we|our|us|company|founded|established|history|in\s+business|serving|since|clients|warranty|'
-                            r'contract|old|age|aged)\b', re.I)
+                            r'contract|old|age|aged|combined|collective|team\s+(?:of|with))\b', re.I)
 _LOC = [re.compile(r'\b(?:must|should|need\s+to)\s+(?:be\s+)?(?:currently\s+)?(?:based|located|living|residing|reside|live|resident)\s+'
                    r'in\s+(?:the\s+)?([a-z][a-z ,]{1,40}?)(?=[.;()]|\s+(?:and|or|with|to|area|region|for)\b|,\s|$)', re.I),
         re.compile(r'\b(?:candidates|applicants)\s+(?:must\s+|should\s+)?(?:be\s+)?(?:currently\s+)?(?:based|located|residing|living)\s+'
                    r'in\s+(?:the\s+)?([a-z][a-z ,]{1,40}?)(?=[.;()]|\s+(?:and|or|with|to|only|area|region)\b|,\s|$)', re.I),
+        re.compile(r'\b(?:must|should|required\s+to|need\s+to)\b[^.;\n]{0,60}?\b(?:reside|live|residing|living)\s+in\s+(?:the\s+)?([a-z][a-z ,]{1,40}?)'
+                   r'(?=[.;()]|\s+(?:and|or|with|to|only|area|region)\b|,\s|$)', re.I),
         re.compile(r'\b(?:residents?|based)\s+(?:of|in)\s+(?:the\s+)?([a-z][a-z ]{1,30}?)\s+only\b', re.I),
         re.compile(r'\b(?:relocation|relocate)\s+to\s+(?:the\s+)?([a-z][a-z ]{1,30}?)\s+(?:is\s+)?(?:required|mandatory|a\s+must)\b', re.I)]
 _LOCALS = re.compile(r'\b(?:local|in[- ]country)\s+(?:candidates|applicants|hires?|residents)\s+only\b|\bonly\s+local\s+'
@@ -624,11 +612,22 @@ def _candidate_languages(F):
     return langs
 
 
-def _ko(kind, requirement, status, clause, strict, why, blocking=None):
+def _lang(name):
+    n = name.lower()
+    return {'farsi': 'persian', 'mandarin': 'chinese'}.get(n, n)
+
+
+def _speaks(langs, lang):
+    """The user's own entry for a language ("Arabic (professional)"), or None."""
+    return next((v for k, v in langs.items() if _lang(k) == lang), None)
+
+
+def _ko(kind, requirement, status, clause, strict, why, blocking=None, need=None, have=None):
     if blocking is None:
         blocking = strict
     return {'kind': kind, 'requirement': requirement, 'status': status, 'source_text': clause[:200],
-            'strict': bool(strict), 'blocking': bool(blocking and status == 'unmet'), 'why': why}
+            'strict': bool(strict), 'blocking': bool(blocking and status == 'unmet'), 'why': why,
+            'need': need, 'have': have}      # plain words for the filter reason: "needs <need> (<have>)" 
 
 
 def _auth_answer(country, c=None):
@@ -648,7 +647,7 @@ def _auth_answer(country, c=None):
 
 
 def knockouts(job, prof=None, c=None):
-    """Hard requirements found in the posting, each compared with facts.yaml and answers.yaml."""
+    """Hard requirements found in the posting (blocking = a clear miss that filters the job), each compared with facts.yaml and answers.yaml."""
     p = prof or {}
     F = _facts_text()
     text = f"{job.get('title') or ''}\n{job.get('description') or ''}"
@@ -664,7 +663,7 @@ def knockouts(job, prof=None, c=None):
             return
         seen.add(key); out.append(k)
 
-    nats = _candidate_nationalities()
+    nats = _candidate_nationalities(p)
     jc = _job_country(job)
     years = candidate_years(F)
     deg = candidate_degree(F)
@@ -674,37 +673,21 @@ def knockouts(job, prof=None, c=None):
     facts_blob = json.dumps(F, ensure_ascii=False, default=str)
     last_auth = None
 
+    nat = nationalization.evaluate(job, p)        # the same check and reason as the nationalization filter
+    if nat['only']:
+        cs = {nationalization.place_key(k) for k in nat['only']}
+        st = {'eligible': 'met', 'restricted': 'unmet'}.get(nat['nat_status'], 'unknown')
+        ev = next((f.get('evidence') for f in nat['flags'] if f['code'] == 'nationals_only'), '') or ''
+        put({**_ko('nationals_only', 'nationals only: ' + ', '.join(sorted(cs)), st, ev, True,
+                   'nationality not set in answers.yaml' if nats is None else 'answers.yaml identity.nationality'),
+             'reason': nat['filter']})
+    note = rules.unclear_place(job, p) if p.get('locations') and job.get('location') is not None else None
+    if note:
+        put(_ko('location', note, 'unknown', job.get('location') or '', True, 'profile.yaml locations', blocking=False))
+
     for clause, strict, pref, marker, sent in _clauses(text):
         if marker:
-            continue          # "Kuwaiti nationals preferred", "PMP is a plus": not a knockout
-        # -- nationals only (any country)
-        hit = None
-        if (m := _ISATION_RX.search(clause)):
-            hit = ({_ISATION[m.group(1).lower()]}, m.group(0))
-        for rx in _NAT:
-            if hit:
-                break
-            if (m := rx.search(clause)):
-                val = m.group(1).strip()
-                if rx.pattern.startswith(r'\bnationality') and _NAT_ANY.match(val):
-                    continue
-                cs = {jc} if val.lower().startswith('local') and jc else _countries(val)
-                if val.lower().startswith('local') and not jc:
-                    cs = None
-                hit = (cs, m.group(0))
-        if hit:
-            cs, label = hit
-            req = 'nationals only: ' + (', '.join(sorted(cs)) if cs else label)
-            st = 'unknown' if not cs or nats is None else 'met' if nats & cs else 'unmet'
-            put(_ko('nationals_only', req, st, clause, True,
-                    'nationality not set in answers.yaml' if nats is None else 'answers.yaml identity.nationality'))
-        # -- citizenship
-        if (m := _CITIZEN.search(clause)) and not re.search(r'green\s+card|permanent\s+resident', clause, re.I):
-            who = m.group(1) or m.group(2)
-            cs = _countries(who) if who and who.lower() not in ('a', 'an', 'the', 'must', 'be') else ({jc} if jc else None)
-            st = 'unknown' if not cs or nats is None else 'met' if nats & cs else 'unmet'
-            put(_ko('citizenship', 'citizenship: ' + (', '.join(sorted(cs)) if cs else 'required'), st, clause, True,
-                    'answers.yaml identity.nationality'))
+            continue          # "PMP is a plus": not a knockout
         # -- work authorization / sponsorship
         am, pm = _AUTH.search(clause), _PERMIT.search(clause)
         if am and not _countries(am.group(1)) and not re.match(r'(?:this\s+|the\s+)?(?:country|region)\b', am.group(1), re.I):
@@ -723,7 +706,9 @@ def knockouts(job, prof=None, c=None):
                 elif st == 'met' and nosp and sp is None and not (nats and country in nats):
                     st = 'unknown'
                 req = f'authorized to work in {country}' + (' without sponsorship' if nosp else '')
+                need = f'the right to work in {places.the(country)}' + (' without visa sponsorship' if nosp else '')
             else:
+                need = None
                 st, req = 'unknown', 'work authorization' + (f' ({where.strip()})' if where else '') + (
                     ' without sponsorship' if nosp else '')
             if country and not where and last_auth == country:
@@ -731,29 +716,27 @@ def knockouts(job, prof=None, c=None):
                                                  and 'sponsorship' not in k['requirement'])]
                 seen.discard(('work_authorization', f'authorized to work in {country}'))
             last_auth = country or last_auth
-            put(_ko('work_authorization', req, st, clause, strict or bool(nosp) or bool(am), 'answers.yaml work_authorization'))
+            put(_ko('work_authorization', req, st, clause, strict or bool(nosp) or bool(am), 'answers.yaml work_authorization',
+                    need=need, have='you said you do not have it, or need a visa'))
         # -- location
         lm = next((x for x in (rx.search(clause) for rx in _LOC) if x), None)
         loc_where = lm.group(1).strip(' ,') if lm else None
         if not lm and _LOCALS.search(clause):
             lm, loc_where = _LOCALS.search(clause), (job.get('location') or '')
         if lm and loc_where:
-            L = p.get('locations') or {}
-            places = [str(x).lower() for x in (L.get('onsite_hybrid_allowed') or [])]
-            if (job.get('work_mode') == 'remote') or 'remote' in (job.get('location') or '').lower():
-                places += [str(x).lower() for x in (L.get('remote_allowed_markers') or [])]
-            cand = p.get('candidate') or {}
-            places += [str(x).lower() for x in (cand.get('base_city'), cand.get('country'), _answer('identity.city'),
-                                                _answer('identity.country')) if x and str(x).upper() != 'ASK']
-            w = loc_where.lower()
-            wc, pc = _countries(w) or set(), set()
-            for x in places:
-                pc |= _countries(x) or set()
-            ok = any(x and (x in w or w in x) for x in places) or bool(wc and wc & pc)
+            L, cand = p.get('locations') or {}, p.get('candidate') or {}
+            accepted = [str(x) for x in (L.get('onsite_hybrid_allowed') or [])]
+            accepted += [str(x) for x in (cand.get('base_city'), cand.get('country'), _answer('identity.city'),
+                                          _answer('identity.country')) if x and str(x).upper() != 'ASK']
+            there = places.resolve(loc_where)
+            mine = {k for x in accepted for k in places.resolve(x).countries}
+            ok = any(rules.phrase_rx(x).search(loc_where) for x in accepted) or any(places.covers(there, k) for k in mine)
+            vague = not (there.countries or there.regions) or re.search(r'\b(?:relocat\w+|commut\w+)\b', sent, re.I)
             hard = bool(_LOC_HARD.search(lm.group(0)))
             reloc = _yes(_answer('work_authorization.willing_to_relocate'))
-            st = 'met' if ok else 'unmet' if hard or reloc is False else 'unknown'
-            put(_ko('location', f'based in {loc_where}', st, clause, True, 'profile.yaml locations / answers.yaml'))
+            st = 'met' if ok else 'unknown' if vague else 'unmet' if hard or reloc is False else 'unknown'
+            put(_ko('location', f'based in {loc_where}', st, clause, True, 'profile.yaml locations / answers.yaml',
+                    need=f'you to live in {loc_where}', have='not one of your places'))
         if pref:
             continue          # inside a "nice to have" section only nationality, authorization and location still count
         # -- security clearance
@@ -764,7 +747,8 @@ def knockouts(job, prof=None, c=None):
                 have = _learned_yes('Do you hold an active security clearance?', c)
             st = 'met' if have else 'unknown' if have is None or obtain else 'unmet'
             put(_ko('clearance', ('able to obtain ' if obtain else '') + m.group(0).strip(), st, clause, strict and not obtain,
-                    'answers.yaml (a key containing "clearance")'))
+                    'answers.yaml (a key containing "clearance")',
+                    need=m.group(0).strip().lower(), have='you said you do not have one'))
         # -- driving license
         if (m := _DRIVE.search(clause)) and not re.search(r'copy|scan|send|attach', clause, re.I):
             v = _answer('identity.driving_license')
@@ -776,7 +760,7 @@ def knockouts(job, prof=None, c=None):
                 if mine and not (mine & where):
                     st = 'unknown'
             put(_ko('license', 'driving license' + (f" ({', '.join(sorted(where))})" if where else ''), st, clause, strict,
-                    'answers.yaml identity.driving_license'))
+                    'answers.yaml identity.driving_license', need='a driving license', have='you said you do not have one'))
         # -- professional license
         if (m := _PROF_LIC.search(clause)):
             name = m.group(0).strip()
@@ -788,24 +772,32 @@ def knockouts(job, prof=None, c=None):
                 st = 'met'
             else:
                 st = 'unmet' if F else 'unknown'
-            put(_ko('license', name, st, clause, strict, 'facts.yaml certifications'))
+            put(_ko('license', name, st, clause, strict, 'facts.yaml certifications', need=f'a professional license: {name}',
+                    have='not in your resume facts'))
         # -- degree level
-        lvls = [lvl for lvl, rx in _DEG if rx.search(clause)] or ([2] if _DEG_GENERIC.search(clause) else [])
-        if lvls and re.search(r'degree|bachelor|master|mba|ph\.?\s?d|doctorate|diploma|b\.?sc|m\.?sc|graduate', clause, re.I) \
-                and not re.search(r'\bdegree\s+of\b|\b360\s+degree|\bdegrees?\s+(?:celsius|fahrenheit)', clause, re.I):
+        lvls = [lvl for lvl, rx in _DEG if rx.search(clause)] or \
+            ([2] if _DEG_GENERIC.search(clause) and not re.search(r'\bdegree\s+of\b|\b\d{2,3}[- ]?degree|\bdegrees?\s+(?:celsius|fahrenheit)',
+                                                                 clause, re.I) else [])
+        if lvls:
+            choice = bool(re.search(r'\bor\b|/', sent))
+            if choice:                # "Bachelor's, Master's or PhD": the lowest one is enough
+                lvls += [lvl for lvl, rx in _DEG for x in re.split(r'[,(]', sent) if not _PREF.search(x) and rx.search(x)]
             need = min(lvls)
             equiv = bool(_EQUIV.search(sent))
             st = 'unknown' if deg is None else 'met' if deg >= need else 'unmet'
             put(_ko('degree', LEVEL_NAME[need] + (' or equivalent' if equiv else ''), st, clause, strict,
-                    'facts.yaml education', blocking=strict and not equiv))
+                    'facts.yaml education', blocking=strict and not equiv, need=f"a {LEVEL_NAME[need]}",
+                    have=f'yours: {LEVEL_NAME[deg]}' if deg is not None else None))
         # -- certifications
-        names = [x.group(1) for x in _CERT_RX.finditer(clause)]
+        alts = bool(re.search(r'\bor\b|/|\bone\s+of\b|\bany\s+of\b', sent))
+        names = [x.group(1) for x in _CERT_RX.finditer(sent if alts else clause)] if _CERT_RX.search(clause) else []
+        names = [n for n in dict.fromkeys(names) if n not in _CERT_AMBIGUOUS or _CERT_CONTEXT.search(sent)]
+        generic = False
         if not names and _CERT_WORD.search(clause) and (g := _CERT_GENERIC.search(clause)):
             gname = g.group(1).strip()
-            if not re.match(r'^(?:Relevant|Professional|Any|Industry|Recognized|Recognised|A|An|The)$', gname):
-                names = [gname]
+            if not re.match(r'^(?:Relevant|Professional|Any|Industry|Recognized|Recognised|A|An|The|Fully|Must|Be)$', gname):
+                names, generic = [gname], True
         if names and (_CERT_WORD.search(clause) or (strict and all(n in STRONG_CERTS for n in names))):
-            alts = bool(re.search(r'\bor\b|/', clause))
             def has(n):
                 nl = n.lower()
                 if any(nl in a or a in nl for a in avoid if a):
@@ -814,34 +806,45 @@ def knockouts(job, prof=None, c=None):
             got = [has(n) for n in names]
             ok = any(got) if alts else all(got)
             st = 'met' if ok else ('unmet' if F.get('certifications') is not None or F else 'unknown')
-            put(_ko('certification', (' or ' if alts else ' and ').join(names), st, clause, strict,
-                    'facts.yaml certifications (avoid_claims never count)'))
+            joined = (' or ' if alts else ' and ').join(names)
+            put(_ko('certification', joined, st, clause, strict, 'facts.yaml certifications (avoid_claims never count)',
+                    blocking=strict and not generic and not _CERT_OPEN.search(sent),     # "PMP or similar" leaves room
+                    need=f'{joined} certification', have='not in your resume facts'))
         # -- languages
-        if _LANG_CTX.search(sent):
+        if _LANG_CTX.search(sent) or strict:
+            in_sent = {_lang(x.group(1)) for x in _LANG_RX.finditer(sent)}
+            choice = len(in_sent) > 1 and bool(re.search(r'\bor\b|/|\bone\s+of\b|\bany\s+of\b', sent)) and any(_speaks(langs, x) for x in in_sent)
             for lm in _LANG_RX.finditer(clause):
-                lang = lm.group(1).lower()
-                lang = 'persian' if lang == 'farsi' else lang
-                lang = 'chinese' if lang == 'mandarin' else lang
-                mine = langs.get(lang) or (langs.get('farsi') if lang == 'persian' else None) or \
-                    (langs.get('mandarin') if lang == 'chinese' else None)
+                before, after = clause[:lm.start()], clause[lm.end():]
+                if _LANG_THING.search(after) or not (_LANG_BEFORE.search(before) or _LANG_AFTER.search(after)):
+                    continue          # "the German market", "our French and German teams"
+                lang = _lang(lm.group(1))
+                mine = _speaks(langs, lang)
+                if mine is None and choice:
+                    continue          # "English or Dutch": English is enough
                 if mine is None:
-                    st = 'unmet' if langs else 'unknown'
+                    # an English resume without a language list still means some English: ask, don't drop
+                    st = 'unmet' if langs and lang != 'english' else 'unknown'
                 elif _LANG_HIGH.search(sent) and _LANG_LOW.search(mine):
                     st = 'unmet'
                 else:
                     st = 'met'
-                put(_ko('language', lang.title() + (' (fluent)' if _LANG_HIGH.search(sent) else ''), st, clause, strict,
-                        'facts.yaml languages / answers.yaml languages'))
+                high = bool(_LANG_HIGH.search(sent))
+                put(_ko('language', lang.title() + (' (fluent)' if high else ''), st, clause, strict,
+                        'facts.yaml languages / answers.yaml languages', need=('fluent ' if high else '') + lang.title(),
+                        have=f'yours: {mine.strip()}' if mine else 'not in your languages'))
         # -- minimum years
         if _EXP_CTX.search(clause) and not _NOT_CANDIDATE.search(clause):
-            nums = [int(x.group(1)) for x in _YEARS.finditer(clause) if 0 < int(x.group(1)) <= 40]
+            rd = lambda t: [int(x.group(1)) for x in _YEARS.finditer(t) if 0 < int(x.group(1)) <= 40]  # noqa: E731
+            nums = rd(clause)
             if nums:
-                need = max(nums)
+                # "8 years, or 5 with a Master's degree": the lower number can be enough
+                need = min(rd(sent)) if re.search(r'\bor\b(?!\s+(?:more|above|over))', sent) else max(nums)
                 st = 'unknown' if years is None else 'met' if years >= need else 'unmet'
                 # one year short is common and often fine; block only on a clear gap
                 gap = (need - years) if years is not None else 0
                 put(_ko('years', f'{need}+ years experience', st, clause, strict, f'candidate total: {years} years',
-                        blocking=strict and gap >= 2))
+                        blocking=strict and gap >= 2, need=f'{need}+ years of experience', have=f'you have {years:g}' if years is not None else None))
     return out
 
 
@@ -897,14 +900,12 @@ def _source(row):
 
 
 _TITLE_SYN = {'mgr': 'manager', 'mngr': 'manager', 'eng': 'engineer', 'engr': 'engineer', 'dev': 'developer',
-              'snr': 'senior', 'pm': 'product manager', 'swe': 'software engineer', 'ux': 'ux', 'ui': 'ui',
-              'specialist': 'specialist', 'analyst': 'analyst', 'and': '', 'of': '', 'the': '', 'for': '', 'a': '',
-              'm': '', 'f': '', 'd': '', 'w': '', 'x': '', 'h': '', 'remote': '', 'hybrid': '', 'onsite': '', 'urgent': '',
-              'hiring': '', 'job': '', 'role': '', 'position': '', 'vacancy': ''}
+              'snr': '', 'swe': 'software engineer', 'and': '', 'of': '', 'the': '', 'for': '', 'a': '', 'in': '', 'at': '',
+              'remote': '', 'hybrid': '', 'onsite': '', 'urgent': '', 'hiring': '', 'job': '', 'role': '', 'position': '', 'vacancy': ''}
 
 
 def title_tokens(title):
-    t = re.sub(r'\s+', ' ', db._SENIOR.sub(' ', db.norm(title))).strip()
+    t = re.sub(r'\s+', ' ', db._SENIOR.sub(' ', db.clean_title(title))).strip()
     out = set()
     for w in t.split():
         w = _TITLE_SYN.get(w, w)
@@ -924,20 +925,28 @@ def title_similarity(a, b):
     return len(A & B) / max(len(A), len(B))
 
 
-def _city(loc):
-    t = re.sub(r'(?i)\b(remote|hybrid|onsite|on-site)\b:?', ' ', loc or '')
-    n = db.norm(t)
-    return n.split(' ')[0] if n else ''
-
-
 def same_job(a, b):
-    """Is b the same posting as a on another board? Same normalized company, same city (or one blank), similar title."""
-    if db.norm_company(a['company']) != db.norm_company(b['company']):
+    """Is b the same posting as a, seen again or on another board? 0 = no, else a similarity >= FUZZY_MIN.
+    Employer and place must agree. Titles may differ in word order, abbreviations or an extra word; a different level
+    ("Senior" / "Junior", "II" / "III") or a different team ("Payments" / "Lending") is another job. The descriptions
+    decide the close calls."""
+    if db.norm_company(a['company']) != db.norm_company(b['company']) or not places.same_place(a.get('location'), b.get('location')):
         return 0.0
-    ca, cb = _city(a.get('location')), _city(b.get('location'))
-    if ca and cb and ca != cb:
+    A, B = title_tokens(a['title']), title_tokens(b['title'])
+    sim = title_similarity(a['title'], b['title'])
+    text = db.text_similarity(a.get('description'), b.get('description'))
+    other_board = a.get('platform') != b.get('platform')
+    copied = text is not None and text >= 0.8
+    if db.different_posting(a, b):
         return 0.0
-    return title_similarity(a['title'], b['title'])
+    la, lb = db.title_levels(a['title']), db.title_levels(b['title'])
+    if la != lb and (la and lb or not (other_board and copied)):
+        return 0.0
+    if A - B and B - A:                       # both titles say something the other does not
+        return sim if sim >= FUZZY_MIN and copied else 0.0
+    if sim >= FUZZY_MIN:
+        return sim
+    return FUZZY_MIN if other_board and copied and sim >= 0.5 else 0.0
 
 
 def canonical_of(c, jid, depth=0):
@@ -945,18 +954,18 @@ def canonical_of(c, jid, depth=0):
     if not r or depth > 8:
         return jid
     nxt = r['dupe_of']
-    if not nxt and r['status'] == 'duplicate' and (r['status_reason'] or '').startswith('same as '):
-        nxt = r['status_reason'][8:].split(' ')[0]
+    if not nxt and r['status'] == 'duplicate' and (m := re.match(r'same as (.+?)(?: \(same company.*)?$', r['status_reason'] or '')):
+        nxt = m.group(1)                      # ids made from a link contain spaces
     if nxt and nxt != jid and c.execute('SELECT 1 FROM jobs WHERE id=?', (nxt,)).fetchone():
         return canonical_of(c, nxt, depth + 1)
     return jid
 
 
 def _group(c, canon_id):
-    canon = db.get(c, canon_id)
-    rows = c.execute('SELECT * FROM jobs WHERE id=? OR dupe_of=? OR (dedup_key=? AND dedup_key IS NOT NULL) '
-                     'OR (status=\'duplicate\' AND status_reason LIKE ?)',
-                     (canon_id, canon_id, canon['dedup_key'], f'same as {canon_id}%')).fetchall()
+    """The job and every other sighting of it (not other jobs that merely share its title)."""
+    rows = c.execute("SELECT * FROM jobs WHERE id=? OR dupe_of=? OR (status='duplicate' AND (status_reason=? OR "
+                     "substr(status_reason,1,?)=?))",
+                     (canon_id, canon_id, f'same as {canon_id}', len(canon_id) + 10, f'same as {canon_id} (')).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -965,9 +974,9 @@ def _fuzzy_match(c, row):
     since = (_now() - dt.timedelta(days=FUZZY_DAYS)).isoformat(timespec='seconds')
     comp = db.norm_company(row['company'])
     best = None
-    for r in c.execute("SELECT id,title,company,location,found_at,posted_at FROM jobs WHERE id<>? AND found_at>=? "
+    for r in c.execute("SELECT id,platform,title,company,location,description,found_at,posted_at FROM jobs WHERE id<>? AND found_at>=? "
                        "AND status<>'duplicate' AND dupe_of IS NULL ORDER BY found_at, id", (row['id'], since)):
-        if db.norm_company(r['company']) != comp:
+        if r['company'] != row['company'] and db.norm_company(r['company']) != comp:
             continue
         s = same_job(row, dict(r))
         if s >= FUZZY_MIN and (best is None or s > best[1]):
@@ -1021,14 +1030,18 @@ def assess(c, jid, prof=None):
     return res
 
 
-def _filter_reason(res):
+def filter_reason(res):
+    """Why the job is filtered, in words a person understands, or None. The part before " (" is the statistics group."""
     if res['risk'] == 'high':
         bad = [f['text'] for f in res['risk_flags'] if f['severity'] == 'high'] or \
-              [f['text'] for f in res['risk_flags'] if f['severity'] == 'medium']
+              [f['text'] for f in res['risk_flags'] if f['severity'] == 'medium' and f.get('kind') == 'scam']
         return SCAM_PREFIX + '; '.join(bad)[:220]
     if res['eligibility'] == 'fail':
-        bad = [k['requirement'] for k in res['knockouts'] if k['status'] == 'unmet' and k['blocking']]
-        return ELIG_PREFIX + '; '.join(bad)[:220]
+        bad = [k for k in res['knockouts'] if k['status'] == 'unmet' and k['blocking']]
+        if (nat := next((k for k in bad if k.get('reason')), None)):
+            return nat['reason']                       # the same text as the nationalization filter
+        return (ELIG_PREFIX + 'needs ' + '; '.join((k.get('need') or k['requirement']) + (f" ({k['have']})" if k.get('have') else '')
+                                                    for k in bad))[:260]
     return None
 
 
@@ -1059,7 +1072,7 @@ def after_add(c, job_id, prof=None):
             merge_sources(c, job_id)
     res = assess(c, job_id, p)
     j = db.get(c, job_id)
-    if j['status'] == 'new' and (why := _filter_reason(res)):
+    if j['status'] == 'new' and j.get('source') != 'manual' and (why := filter_reason(res)):   # a job the user added stays
         db.set_fields(c, job_id, status='filtered_out', status_reason=why)
         out['filtered'] = why
     return {**out, 'risk': res['risk'], 'eligibility': res['eligibility']}
@@ -1100,9 +1113,17 @@ def view(c, jid, live=False):
 ACTIVE = ('new', 'scored', 'low_fit', 'maybe', 'shortlisted', 'tailored', 'queued', 'needs_you')
 
 
+# reasons written by the automatic filters (also the wording of earlier versions): recheck --all may undo these
+RULE_REASONS = (SCAM_PREFIX, ELIG_PREFIX, nationalization.PREFIX, 'job title is on your skip list', 'has a phrase on your reject list',
+                'workplace is outside', 'remote, but', 'salary is below your minimum', 'you already applied to this company',
+                'title excluded', 'hard reject', 'onsite/hybrid outside', 'remote but restricted', 'remote eligibility unclear',
+                'salary below floor', 'company cap reached')
+
+
 def recheck(c, all_=False, prof=None):
     """Re-run the checks on jobs not applied yet. Filters out jobs that are now high risk / not eligible; with --all also
-    looks at filtered/duplicate/closed jobs and returns ones filtered by these checks (and now fine) to 'new'."""
+    looks at filtered/duplicate/closed jobs and returns ones an automatic filter dropped (and that pass now, for example
+    after you changed a setting) to 'new'."""
     p = prof or rules.profile()
     sts = [s for s in db.STATUSES if s not in DONE] if all_ else list(ACTIVE)
     ids = [r[0] for r in c.execute(f"SELECT id FROM jobs WHERE status IN ({','.join('?' * len(sts))}) ORDER BY found_at, id", sts)]
@@ -1115,12 +1136,12 @@ def recheck(c, all_=False, prof=None):
         res['checked'] += 1
         res['risk'][q['risk']] = res['risk'].get(q['risk'], 0) + 1
         res['eligibility'][q['eligibility']] = res['eligibility'].get(q['eligibility'], 0) + 1
-        why = _filter_reason(q)
-        if why and j['status'] in ACTIVE:
+        why = filter_reason(q)
+        if why and j['status'] in ACTIVE and j.get('source') != 'manual':
             db.set_fields(c, jid, status='filtered_out', status_reason=why)
             res['filtered_out'].append({'id': jid, 'reason': why})
-        elif not why and j['status'] == 'filtered_out' and (j['status_reason'] or '').startswith((SCAM_PREFIX, ELIG_PREFIX)):
-            if not rules.hard_filter(j, p, None):
+        elif not why and j['status'] == 'filtered_out' and (j['status_reason'] or '').startswith(RULE_REASONS):
+            if not rules.hard_filter(j, p, c):
                 db.set_fields(c, jid, status='new', status_reason='passed job-quality recheck')
                 res['restored'].append(jid)
     return res
@@ -1169,7 +1190,7 @@ def _route_quality(params, body, id):
 
 COMMANDS = {
     'quality': (_cmd_quality, 'quality <id> [--live] | quality --new [n]   scam/ghost risk, eligibility knockouts, sources, freshness'),
-    'recheck': (_cmd_recheck, 'recheck [--all]                re-run job-quality checks on jobs not applied yet'),
+    'recheck': (_cmd_recheck, 'recheck [--all]                re-run job-quality checks on jobs not applied yet (--all: also bring back filtered jobs that pass now)'),
     'careers': (_cmd_careers, "careers <id> <url> [--not-listed]   record the employer's own posting (or that it is missing)"),
 }
 ROUTES = [

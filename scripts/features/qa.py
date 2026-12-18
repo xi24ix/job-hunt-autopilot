@@ -118,9 +118,11 @@ def _meta_path():
 def _meta():
     p = _meta_path()
     try:
-        return json.loads(p.read_text()) if p.exists() else {}
+        m = json.loads(p.read_text()) if p.exists() else {}
     except ValueError:
         return {}
+    # keyed by the question's meaning today: entries written with older matching rules move to their new key
+    return {(answers.norm(v['question']) if v.get('question') else k): v for k, v in m.items() if isinstance(v, dict)}
 
 
 def _save_meta(m):
@@ -149,8 +151,7 @@ def learned(c=None):
     meta = _meta()
     own = c or db.connect()
     try:
-        rows = [dict(r) for r in own.execute(
-            'SELECT question, norm, options, source, confirmed, ts FROM questions ORDER BY id')]
+        rows = [{**dict(r), 'key': answers._meaning(own, r)} for r in own.execute(answers.ROWS + 'WHERE q.answer_key IS NULL ORDER BY q.id')]
     finally:
         if not c:
             own.close()
@@ -158,7 +159,7 @@ def learned(c=None):
     for q, a in answers._learned().items():
         n = answers.norm(q)
         m = meta.get(n) or {}
-        hits = [r for r in rows if r['norm'] == n or answers.similarity(r['question'], q) >= answers.THRESHOLD]
+        hits = [r for r in rows if r['key'] == n]
         opts = m.get('options')
         if opts is None:
             for r in reversed(hits):
@@ -192,19 +193,17 @@ def listing():
 # ---------- editing ----------
 
 def _similar(question, skip_norm=None):
-    best = None
-    for q, a in answers._learned().items():
-        n = answers.norm(q)
-        if skip_norm and n == skip_norm:
-            continue
-        s = 1.0 if n == answers.norm(question) else answers.similarity(q, question)
-        if s >= answers.THRESHOLD and (not best or s > best[0]):
-            best = (s, q, a)
-    return best
+    key = answers.norm(question)
+    return next(((1.0, q, a) for q, a in answers._learned().items() if answers.norm(q) == key and key != skip_norm), None)
 
 
 def _entry(norm_):
     return next((e for e in learned() if e['norm'] == norm_), None)
+
+
+def _refuse_secret(question, field_type=None):
+    if answers._is_secret(question, field_type):
+        raise ValueError(answers.SECRET_MSG)
 
 
 def add(question, answer, options=None, source='you'):
@@ -218,6 +217,9 @@ def add(question, answer, options=None, source='you'):
         raise ValueError('answer is empty')
     if options is not None and not isinstance(options, list):
         raise ValueError('options must be a list')
+    _refuse_secret(q)
+    if answers.is_followup(q):
+        raise ValueError('"If yes, explain" has no meaning alone: write the question it belongs to as well')
     hit = _similar(q)
     if hit:
         return {'ok': False, 'duplicate_of': _entry(answers.norm(hit[1])), 'score': round(hit[0], 2),
@@ -232,9 +234,8 @@ def add(question, answer, options=None, source='you'):
     res = {'ok': True, 'entry': _entry(n)}
     # Open form questions that mean the same are answered too (and jobs waiting only on them are unblocked).
     with db.connect() as c:
-        same = [r['id'] for r in c.execute("SELECT id, question, norm FROM questions WHERE confirmed=0 AND answer_key IS NULL "
-                                           "AND source IN ('needs_you','drafted') ORDER BY id")
-                if r['norm'] == n or answers.similarity(r['question'], q) >= answers.THRESHOLD]
+        same = [r['id'] for r in c.execute(answers.ROWS + "WHERE q.confirmed=0 AND q.answer_key IS NULL "
+                                           "AND q.source IN ('needs_you','drafted') ORDER BY q.id") if answers._meaning(c, r) == n]
         r = answers.answer(c, same[0], str(a)) if same else None
     if r:
         res['answered_open'] = {k: r[k] for k in ('answered_questions', 'unblocked_jobs') if k in r}
@@ -273,6 +274,7 @@ def update(key=None, norm_=None, answer=None, question=None, options=None):
     a = answer.strip() if isinstance(answer, str) else answer
     newq = str(question).strip() if question else old
     if newq != old:
+        _refuse_secret(newq)
         hit = _similar(newq, skip_norm=norm_)
         if hit:
             return {'ok': False, 'duplicate_of': _entry(answers.norm(hit[1])), 'score': round(hit[0], 2),
@@ -319,6 +321,7 @@ def log_question(question, answer=None, job_id=None, options=None, field_type=No
     q = str(question or '').strip()
     if not q:
         raise ValueError('question is empty')
+    _refuse_secret(q, field_type)
     with db.connect() as c:
         if job_id:
             db.get(c, job_id)

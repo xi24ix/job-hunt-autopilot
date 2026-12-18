@@ -26,6 +26,9 @@ LEAVES = [
     {'what': 'Job sites you visit in your own Chrome',
      'detail': 'Searching and applying happen in your normal Chrome, signed in to your accounts: those sites see your '
                'visits, and what you submit goes to the employer and its applicant-tracking system.'},
+    {'what': 'Company pages Claude looks up',
+     'detail': 'When you prepare for an interview or draft a follow-up, Claude looks up the company on the public web, so the '
+               'company name is searched. If you give Resume Studio a link to your website or LinkedIn, Claude opens that page.'},
     {'what': 'Public remote-job boards',
      'detail': 'collect-remote downloads public job lists (Remotive, RemoteOK, Himalayas, We Work Remotely); nothing '
                'about you is sent.'},
@@ -35,6 +38,20 @@ LEAVES = [
 RETENTION = ('Everything stays on this computer until you remove it: nothing expires on its own. Wipe moves data to '
              '<data folder>/.trash/<time>/ so you can restore it; delete .trash yourself to free the space. '
              'Exports are zip files in <data folder>/exports/.')
+
+
+def _home():
+    """The data folder; a clear error when the drive is unplugged (never an empty "nothing is stored" answer)."""
+    bad = paths.home_problem()
+    if bad:
+        raise ValueError(bad)
+    return paths.home()
+
+
+def _too_wide(h):
+    """True when the data folder is the user's whole home folder or a drive: wiping or zipping "everything" would be wrong."""
+    h = h.resolve()
+    return h == Path.home().resolve() or h == Path(h.anchor) or h.parent == Path('/Volumes')
 
 
 def phrase(what):
@@ -63,7 +80,7 @@ def _db_counts(h):
     if not db.exists():
         return {}
     try:
-        c = sqlite3.connect(f'file:{db}?mode=ro', uri=True, timeout=5)
+        c = sqlite3.connect(f'{db.resolve().as_uri()}?mode=ro', uri=True, timeout=5)   # as_uri: names with # ? % or C:\\
         tabs = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         out = {t: c.execute(f'SELECT COUNT(*) FROM {t}').fetchone()[0]
                for t in ('jobs', 'events', 'questions', 'resumes', 'tasks', 'runs') if t in tabs}
@@ -74,7 +91,7 @@ def _db_counts(h):
 
 
 def inventory():
-    h = paths.home()
+    h = _home()
     counts = _db_counts(h)
     dbf = [h / 'data' / n for n in ('jobs.db', 'jobs.db-wal', 'jobs.db-shm')]
     db_bytes = sum(f.stat().st_size for f in dbf if f.exists())
@@ -93,7 +110,7 @@ def inventory():
     if ans.exists():
         try:
             import yaml
-            learned = len((yaml.safe_load(ans.read_text()) or {}).get('learned') or {})
+            learned = len((yaml.safe_load(ans.read_text(encoding='utf-8')) or {}).get('learned') or {})
         except Exception:
             pass
     stored = [
@@ -166,7 +183,10 @@ def wipe(what, confirm):
         raise ValueError(f'what must be one of {", ".join(KINDS)}')
     if confirm != phrase(what):
         raise ValueError(f'type the exact phrase "{phrase(what)}" to confirm; nothing was moved')
-    h = paths.home().resolve()
+    h = _home().resolve()
+    if what == 'all' and _too_wide(h):
+        raise ValueError(f'your data folder is {h}, which also holds files that are not from Job Hunt, so "all" is refused; '
+                         'wipe receipts, studio, uploads or jobs instead. Nothing was moved')
     if what in ('jobs', 'all'):
         _checkpoint(h)
     dest = h / TRASH / _stamp()
@@ -180,21 +200,28 @@ def wipe(what, confirm):
         rel = src.resolve().relative_to(h)
         tgt = dest / rel
         tgt.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(src), str(tgt))
-        moved.append(str(rel))
+        try:
+            shutil.move(str(src), str(tgt))
+        except OSError as ex:   # e.g. Windows: the dashboard still has the tracker open
+            raise ValueError(f'could not move {rel} ({ex.strerror or ex}). Close the dashboard and any open resume, then try again. '
+                             + (f'Already moved to {dest}: {", ".join(moved)}' if moved else 'Nothing was moved')) from None
+        moved.append(rel.as_posix())
     return {'ok': True, 'what': what, 'moved': moved, 'trash': str(dest) if moved else None,
             'note': ('Moved, not deleted: restore by moving the files back from the trash folder. '
                      'Delete the .trash folder yourself to free the space.') if moved else 'Nothing to move.'}
 
 
 def export_all():
-    h = paths.home().resolve()
+    h = _home().resolve()
+    if _too_wide(h):
+        raise ValueError(f'your data folder is {h}, which also holds files that are not from Job Hunt, so it is not zipped as a '
+                         'whole. Run /job-hunt:setup to move to a folder of its own')
     _checkpoint(h)
     out_dir = h / EXPORTS
     out_dir.mkdir(parents=True, exist_ok=True)
     z = out_dir / f'job-hunt-export-{_stamp()}.zip'
     n = 0
-    with zipfile.ZipFile(z, 'w', zipfile.ZIP_DEFLATED) as zf:
+    with zipfile.ZipFile(z, 'w', zipfile.ZIP_DEFLATED, strict_timestamps=False) as zf:
         for root, dirs, files in os.walk(h):
             r = Path(root)
             if r == h:
@@ -233,7 +260,10 @@ def _cli_wipe(a):
 
 
 def _cli_export(a):
-    return export_all()
+    try:
+        return export_all()
+    except ValueError as ex:
+        return {'ok': False, 'error': str(ex)}, 1
 
 
 def _route_get(params, body):

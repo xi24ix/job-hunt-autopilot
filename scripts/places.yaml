@@ -1,0 +1,234 @@
+# Countries, what their people are called, regions and larger cities. Used by scripts/places.py to understand a job's
+# location ("80331 München" is in Germany, "Remote: UK" includes someone in Manchester), nationality lines and duplicates.
+# Not complete on purpose: an unknown town is never a reason to drop a job when you accept the whole country.
+#   names   other names and short forms    people  nationality words    areas  states / provinces / regions
+#   cities  "munich|münchen" = one city with several spellings
+
+regions:            # region name -> member groups or countries (groups are listed below)
+  gcc: [kuwait, united arab emirates, saudi arabia, qatar, oman, bahrain]
+  eu: [germany, france, netherlands, spain, italy, portugal, belgium, sweden, poland, greece, ireland, austria, denmark,
+       finland, czechia, romania, hungary, bulgaria, croatia, slovakia, slovenia, estonia, latvia, lithuania, luxembourg,
+       cyprus, malta]
+  europe: [eu, united kingdom, switzerland, norway, iceland, ukraine, serbia, turkey, albania, bosnia and herzegovina,
+           north macedonia, moldova, montenegro]
+  arab: [gcc, egypt, jordan, lebanon, iraq, syria, morocco, tunisia, algeria, palestine, yemen, sudan, libya]
+  mena: [arab, iran, israel]
+  nordics: [sweden, norway, denmark, finland, iceland]
+  benelux: [belgium, netherlands, luxembourg]
+  dach: [germany, austria, switzerland]
+  baltics: [estonia, latvia, lithuania]
+  cee: [poland, czechia, slovakia, hungary, romania, bulgaria, croatia, slovenia, serbia, baltics, ukraine]
+  levant: [jordan, lebanon, palestine, syria]
+  africa: [egypt, morocco, tunisia, algeria, sudan, libya, nigeria, kenya, south africa, ghana, ethiopia, tanzania, uganda,
+           rwanda, senegal, zimbabwe, zambia, cameroon, ivory coast]
+  emea: [europe, mena, africa]
+  southeast asia: [singapore, malaysia, indonesia, philippines, vietnam, thailand, myanmar, cambodia]
+  south asia: [india, pakistan, bangladesh, sri lanka, nepal]
+  asia: [southeast asia, south asia, china, japan, south korea, taiwan, hong kong, kazakhstan, uzbekistan, mena]
+  oceania: [australia, new zealand]
+  apac: [southeast asia, south asia, china, japan, south korea, taiwan, hong kong, oceania]
+  north america: [united states, canada, mexico]
+  latam: [mexico, brazil, argentina, colombia, chile, peru, uruguay, ecuador, costa rica, panama, dominican republic,
+          guatemala, bolivia, venezuela]
+  americas: [north america, latam]
+region_names:       # other ways a location field names a region
+  gcc: [gulf, gulf region, gulf countries]
+  eu: [european union, eea]
+  europe: [europa, european]
+  nordics: [nordic countries, nordic, scandinavia]
+  cee: [eastern europe, central and eastern europe]
+  mena: [middle east, middle east and north africa, menap]
+  emea: ["europe, the middle east and africa", "europe, middle east and africa", "europe, middle east & africa"]
+  apac: [asia pacific, asia-pacific, anz]
+  latam: [latin america, south america]
+  southeast asia: [sea region, asean]
+worldwide: [worldwide, world wide, anywhere, global, globally, any location, any country, all countries, earth, international]
+
+countries:
+  kuwait:
+    people: [kuwaiti, kuwaitis]
+    cities: [kuwait city, salmiya, hawally|hawalli, farwaniya, ahmadi|al ahmadi, jahra, shuwaikh, mangaf, fahaheel, sharq, jabriya, mahboula]
+  united arab emirates:
+    names: [uae, u.a.e, emirates]
+    people: [emirati, emiratis, uae]
+    cities: [dubai, abu dhabi, sharjah, ajman, ras al khaimah|rak, fujairah, umm al quwain, al ain]
+  saudi arabia:
+    names: [ksa, kingdom of saudi arabia, saudi]
+    people: [saudi, saudis, saudi arabian]
+    cities: [riyadh, jeddah|jiddah, dammam, khobar|al khobar, mecca|makkah, medina|madinah, neom, dhahran, jubail, tabuk, yanbu, abha]
+  qatar: {people: [qatari, qataris], cities: [doha, lusail, al wakrah, ras laffan, mesaieed]}
+  oman: {people: [omani, omanis], cities: [muscat, sohar, salalah, nizwa, duqm]}
+  bahrain: {people: [bahraini, bahrainis], cities: [manama, muharraq, riffa, isa town, juffair]}
+  egypt: {people: [egyptian, egyptians], cities: [cairo|new cairo, alexandria, giza]}
+  jordan: {people: [jordanian, jordanians], cities: [amman]}
+  lebanon: {people: [lebanese], cities: [beirut]}
+  iraq: {people: [iraqi, iraqis], cities: [baghdad, erbil, basra]}
+  syria: {people: [syrian, syrians], cities: [damascus]}
+  morocco: {people: [moroccan, moroccans], cities: [casablanca, rabat, tangier]}
+  tunisia: {people: [tunisian, tunisians], cities: [tunis]}
+  algeria: {people: [algerian, algerians], cities: [algiers]}
+  palestine: {people: [palestinian, palestinians], cities: [ramallah]}
+  yemen: {people: [yemeni, yemenis]}
+  sudan: {people: [sudanese], cities: [khartoum]}
+  libya: {people: [libyan, libyans], cities: [tripoli]}
+  iran: {people: [iranian, iranians], cities: [tehran]}
+  israel: {people: [israeli, israelis], cities: [tel aviv, jerusalem, haifa]}
+  turkey: {names: [turkiye, türkiye], people: [turkish, turk, turks], cities: [istanbul, ankara, izmir]}
+  india:
+    names: [bharat]
+    people: [indian, indians]
+    areas: [karnataka, maharashtra, telangana, tamil nadu, haryana, uttar pradesh, delhi ncr, ncr, kerala, gujarat, west bengal, rajasthan,
+            madhya pradesh, andhra pradesh, punjab, odisha, goa]
+    cities: [bengaluru|bangalore, mumbai|bombay|navi mumbai, delhi|new delhi, gurugram|gurgaon, noida|greater noida, hyderabad|secunderabad, chennai|madras,
+             pune, kolkata|calcutta, ahmedabad, jaipur, indore, kochi|cochin, coimbatore, thiruvananthapuram|trivandrum,
+             chandigarh|mohali, lucknow, nagpur, vadodara, bhubaneswar, visakhapatnam, mysuru|mysore]
+  pakistan: {people: [pakistani, pakistanis], cities: [karachi, lahore, islamabad, rawalpindi]}
+  bangladesh: {people: [bangladeshi, bangladeshis], cities: [dhaka, chittagong]}
+  sri lanka: {people: [sri lankan, sri lankans], cities: [colombo]}
+  nepal: {people: [nepali, nepalese], cities: [kathmandu]}
+  philippines: {people: [filipino, filipinos, filipina, philippine], cities: [manila|metro manila, makati, taguig, cebu|cebu city, quezon city, davao]}
+  singapore: {names: [sg], people: [singaporean, singaporeans, singapore]}
+  malaysia: {people: [malaysian, malaysians], areas: [selangor, penang, johor], cities: [kuala lumpur, petaling jaya, cyberjaya, george town, johor bahru]}
+  indonesia: {people: [indonesian, indonesians], cities: [jakarta, surabaya, bandung, bali|denpasar]}
+  vietnam: {people: [vietnamese], cities: [ho chi minh city|hcmc|saigon, hanoi, da nang]}
+  thailand: {people: [thai, thais], cities: [bangkok, chiang mai, phuket]}
+  myanmar: {people: [burmese], cities: [yangon]}
+  cambodia: {people: [cambodian], cities: [phnom penh]}
+  china: {people: [chinese], cities: [beijing, shanghai, shenzhen, guangzhou, hangzhou, chengdu]}
+  hong kong: {names: [hong kong sar], cities: [kowloon]}
+  taiwan: {people: [taiwanese], cities: [taipei, hsinchu]}
+  japan: {people: [japanese], cities: [tokyo, osaka, kyoto, yokohama, fukuoka]}
+  south korea: {names: [korea, republic of korea], people: [korean, koreans], cities: [seoul, busan, pangyo]}
+  kazakhstan: {people: [kazakh], cities: [almaty, astana]}
+  uzbekistan: {people: [uzbek], cities: [tashkent]}
+  australia:
+    names: [aus]
+    people: [australian, australians]
+    areas: [new south wales|nsw, victoria|vic, queensland|qld, western australia, south australia, tasmania|tas, australian capital territory]
+    cities: [sydney|north sydney|parramatta, melbourne, brisbane, perth, adelaide, canberra, gold coast, hobart, newcastle nsw, darwin, geelong]
+  new zealand: {names: [nz, aotearoa], people: [new zealander, new zealanders, new zealand], cities: [auckland, wellington, christchurch, hamilton nz]}
+  united states:
+    names: [us, u.s, usa, u.s.a, united states of america, america]
+    people: [american, americans, us, u.s, usa]
+    areas: [alabama, alaska, arizona, arkansas, california, colorado, connecticut, delaware, florida, georgia, hawaii, idaho, illinois,
+            indiana, iowa, kansas, kentucky, louisiana, maine, maryland, massachusetts, michigan, minnesota, mississippi, missouri,
+            montana, nebraska, nevada, new hampshire, new jersey, new mexico, new york state, north carolina, north dakota, ohio, oklahoma,
+            oregon, pennsylvania, rhode island, south carolina, south dakota, tennessee, texas, utah, vermont, virginia,
+            washington state, west virginia, wisconsin, wyoming, bay area]
+    cities: [new york|new york city|nyc|manhattan|brooklyn, san francisco|sf, los angeles, chicago, houston, austin, dallas|plano|fort worth, san antonio, seattle|bellevue|redmond,
+             boston|cambridge ma, washington dc|washington d.c, philadelphia, phoenix|scottsdale|tempe, san diego, san jose|sunnyvale|santa clara|cupertino,
+             mountain view, palo alto|menlo park, denver|boulder, atlanta, miami|fort lauderdale, orlando, tampa, charlotte, raleigh|durham nc, nashville,
+             minneapolis, detroit|ann arbor, columbus, cleveland, cincinnati, pittsburgh, indianapolis, st louis|st. louis, kansas city, salt lake city|lehi,
+             las vegas, portland, sacramento, baltimore, milwaukee, jersey city, irvine, oakland, honolulu, new orleans, omaha, boise]
+  canada:
+    people: [canadian, canadians]
+    areas: [ontario, quebec|québec, british columbia, alberta, manitoba, saskatchewan, nova scotia, new brunswick]
+    cities: [toronto|mississauga, vancouver|burnaby, montreal|montréal, calgary, ottawa, edmonton, winnipeg, halifax, waterloo|kitchener]
+  mexico: {people: [mexican, mexicans], cities: [mexico city|cdmx|ciudad de mexico, guadalajara, monterrey]}
+  brazil: {names: [brasil], people: [brazilian, brazilians], cities: [sao paulo|são paulo, rio de janeiro, belo horizonte, curitiba]}
+  argentina: {people: [argentine, argentinian], cities: [buenos aires, cordoba argentina]}
+  colombia: {people: [colombian, colombians], cities: [bogota|bogotá, medellin|medellín]}
+  chile: {people: [chilean, chileans], cities: [santiago]}
+  peru: {people: [peruvian], cities: [lima]}
+  uruguay: {people: [uruguayan], cities: [montevideo]}
+  ecuador: {people: [ecuadorian], cities: [quito]}
+  costa rica: {people: [costa rican]}
+  panama: {people: [panamanian]}
+  dominican republic: {people: [dominican]}
+  guatemala: {people: [guatemalan]}
+  bolivia: {people: [bolivian]}
+  venezuela: {people: [venezuelan], cities: [caracas]}
+  united kingdom:
+    names: [uk, u.k, gb, great britain, britain, england, scotland, wales, northern ireland]
+    people: [british, briton, uk, u.k]
+    areas: [greater london, greater manchester, west midlands, west yorkshire, merseyside, surrey, kent, essex, berkshire, oxfordshire,
+            cambridgeshire, hertfordshire, buckinghamshire, hampshire, cheshire, lancashire]
+    cities: [london|city of london, manchester|salford|stockport, birmingham, leeds, glasgow, edinburgh, liverpool, bristol, sheffield, cardiff, belfast,
+             nottingham, leicester, newcastle|newcastle upon tyne, cambridge, oxford, reading, brighton, milton keynes, southampton, coventry,
+             york, bath, exeter, aberdeen, dundee, norwich, slough, warrington, derby, swindon]
+  ireland: {names: [republic of ireland, eire], people: [irish], cities: [dublin, cork, galway, limerick]}
+  germany:
+    names: [deutschland]
+    people: [german, germans]
+    areas: [bavaria|bayern, north rhine-westphalia|nordrhein-westfalen|nrw, baden-württemberg|baden-wuerttemberg, hesse|hessen, saxony|sachsen,
+            lower saxony|niedersachsen, brandenburg, rhineland-palatinate|rheinland-pfalz]
+    cities: [berlin|potsdam, munich|münchen|muenchen|muenich, hamburg, frankfurt|frankfurt am main, cologne|köln|koeln, stuttgart, düsseldorf|dusseldorf|duesseldorf,
+             leipzig, dresden, nuremberg|nürnberg|nuernberg, hanover|hannover, bremen, bonn, essen, dortmund, karlsruhe, mannheim, heidelberg, freiburg,
+             münster|muenster, walldorf, aachen, augsburg, wolfsburg]
+  austria: {names: [österreich], people: [austrian, austrians], cities: [vienna|wien, graz, linz, salzburg]}
+  switzerland: {names: [schweiz, suisse], people: [swiss], cities: [zurich|zürich, geneva|genève|genf, basel, lausanne, bern, zug]}
+  netherlands:
+    names: [the netherlands, nederland, holland, nl]
+    people: [dutch]
+    areas: [north holland|noord-holland, south holland|zuid-holland, north brabant|noord-brabant, gelderland, overijssel, flevoland, limburg nl, friesland]
+    cities: [amsterdam|amstelveen|hoofddorp, rotterdam, the hague|den haag|s-gravenhage, utrecht, eindhoven|veldhoven, groningen, tilburg, delft, leiden,
+             haarlem, breda, arnhem, nijmegen, almere, den bosch|s-hertogenbosch, maastricht, enschede, amersfoort, hilversum, zwolle]
+  belgium: {people: [belgian, belgians], cities: [brussels|bruxelles|brussel, antwerp|antwerpen, ghent|gent, leuven]}
+  luxembourg: {people: [luxembourgish]}
+  france: {people: [french], areas: [ile-de-france|île-de-france], cities: [paris, lyon, marseille, toulouse, lille, bordeaux, nantes, nice france, grenoble, sophia antipolis]}
+  spain: {names: [españa, espana], people: [spanish, spaniard, spaniards], cities: [madrid, barcelona, valencia, malaga|málaga, seville|sevilla, bilbao]}
+  portugal: {people: [portuguese], cities: [lisbon|lisboa, porto, braga]}
+  italy: {names: [italia], people: [italian, italians], cities: [milan|milano, rome|roma, turin|torino, bologna, naples|napoli]}
+  greece: {people: [greek, greeks], cities: [athens, thessaloniki]}
+  cyprus: {people: [cypriot, cypriots], cities: [nicosia, limassol, larnaca]}
+  malta: {people: [maltese], cities: [valletta, sliema]}
+  sweden: {names: [sverige], people: [swedish, swede, swedes], cities: [stockholm, gothenburg|göteborg, malmo|malmö]}
+  norway: {people: [norwegian, norwegians], cities: [oslo, bergen]}
+  denmark: {people: [danish, dane, danes], cities: [copenhagen|københavn, aarhus]}
+  finland: {people: [finnish, finn, finns], cities: [helsinki|espoo, tampere]}
+  iceland: {people: [icelandic], cities: [reykjavik]}
+  poland: {names: [polska], people: [polish, pole, poles], cities: [warsaw|warszawa, krakow|kraków|cracow, wroclaw|wrocław, gdansk|gdańsk, poznan|poznań, lodz|łódź]}
+  czechia: {names: [czech republic], people: [czech], cities: [prague|praha, brno]}
+  slovakia: {people: [slovak], cities: [bratislava]}
+  slovenia: {people: [slovenian], cities: [ljubljana]}
+  hungary: {people: [hungarian, hungarians], cities: [budapest]}
+  romania: {people: [romanian, romanians], cities: [bucharest|bucurești, cluj|cluj-napoca, iasi|iași, timisoara|timișoara]}
+  bulgaria: {people: [bulgarian, bulgarians], cities: [sofia, plovdiv]}
+  croatia: {people: [croatian], cities: [zagreb]}
+  serbia: {people: [serbian], cities: [belgrade, novi sad]}
+  albania: {people: [albanian], cities: [tirana]}
+  bosnia and herzegovina: {people: [bosnian], cities: [sarajevo]}
+  north macedonia: {people: [macedonian], cities: [skopje]}
+  moldova: {people: [moldovan], cities: [chisinau]}
+  montenegro: {people: [montenegrin], cities: [podgorica]}
+  estonia: {people: [estonian], cities: [tallinn, tartu]}
+  latvia: {people: [latvian], cities: [riga]}
+  lithuania: {people: [lithuanian], cities: [vilnius, kaunas]}
+  ukraine: {people: [ukrainian, ukrainians], cities: [kyiv|kiev, lviv]}
+  russia: {people: [russian, russians], cities: [moscow, saint petersburg]}
+  nigeria: {people: [nigerian, nigerians], cities: [lagos, abuja]}
+  kenya: {people: [kenyan, kenyans], cities: [nairobi, mombasa]}
+  south africa: {people: [south african, south africans], areas: [gauteng, western cape], cities: [johannesburg|sandton, cape town, pretoria|centurion, durban]}
+  ghana: {people: [ghanaian, ghanaians], cities: [accra]}
+  ethiopia: {people: [ethiopian, ethiopians], cities: [addis ababa]}
+  tanzania: {people: [tanzanian], cities: [dar es salaam]}
+  uganda: {people: [ugandan], cities: [kampala]}
+  rwanda: {people: [rwandan], cities: [kigali]}
+  senegal: {people: [senegalese], cities: [dakar]}
+  zimbabwe: {people: [zimbabwean], cities: [harare]}
+  zambia: {people: [zambian], cities: [lusaka]}
+  cameroon: {people: [cameroonian], cities: [douala]}
+  ivory coast: {names: ["cote d'ivoire"], people: [ivorian], cities: [abidjan]}
+
+# ", XX" at the end of a location. Codes used by two countries list both: the job is kept for people in either.
+codes:
+  united states: [AL, AK, AZ, AR, CA, CO, CT, DE, FL, GA, HI, ID, IL, IN, IA, KS, KY, LA, ME, MD, MA, MI, MN, MS, MO, MT, NE, NV, NH, NJ,
+                  NM, NY, NC, ND, OH, OK, OR, PA, RI, SC, SD, TN, TX, UT, VT, VA, WA, WV, WI, WY, DC]
+  australia: [NSW, VIC, QLD, WA, SA, TAS, ACT, AU]
+  canada: ["ON", QC, BC, AB, MB, SK, NS, NB, CA]
+  india: [IN, KA, MH, TS, TN, HR, UP, DL]
+  germany: [DE]
+  netherlands: [NL]
+  united kingdom: [GB, UK]
+  united arab emirates: [AE]
+  saudi arabia: [SA]
+  kuwait: [KW]
+  qatar: [QA]
+  oman: [OM]
+  bahrain: [BH]
+  singapore: [SG]
+  ireland: [IE]
+  france: [FR]
+  spain: [ES]
+  portugal: [PT]
+  poland: [PL]

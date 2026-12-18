@@ -2,12 +2,14 @@
 
 Reads applied jobs (applied_at set) and what happened next (outcome, and the pipeline `stage` when present):
   reply      = any human answer: rejected, screening/assessment, interview, offer
-  interview  = interview, assessment/screening, offer (the same definition as the dashboard's interview rate)
+  interview  = interview, assessment/screening, offer, also when a rejection came later (stats.reached_interview, the same
+               definition as the dashboard's interview rate)
+Applications sent less than WAIT_DAYS ago with no answer yet are left out of the rates (`waiting`): too early to judge.
 Segments: source platform, role family, resume variant, resume template, fit band (>= 85, 75-84, < 75),
 requirement-coverage band (ats_after: >= 80, 60-79, < 60), posting age at apply time (< 24 h, 1-3 days, > 3 days),
 weekday applied.
 A segment is flagged when it has at least MIN_N applications and its rate differs from the rest by at least
-MIN_DIFF points and by a factor of at least 1.5. Suggestions (3-5, plain English) need MIN_TOTAL applications.
+MIN_DIFF points and by a factor of at least 1.5, and there is enough to go on (at least MIN_HITS answers behind it). Suggestions (3-5, plain English) need MIN_TOTAL applications.
 Nothing here changes a setting: suggestions name the setting and a proposed value; the user decides.
 
 CLI: learn [--days N] [--due] [--mark-shown]      GET /api/learning?days=N
@@ -16,12 +18,14 @@ CLI: learn [--days N] [--due] [--mark-shown]      GET /api/learning?days=N
 """
 import datetime as dt, json, math
 
-import db, paths, rules
+import db, paths, rules, stats
 
 MIN_N = 5            # applications in a segment before it can be flagged
 MIN_TOTAL = 15       # applications before suggestions are made
 MIN_DIFF = 10        # percentage points
 MIN_RATIO = 1.5
+MIN_HITS = 2         # one lucky interview is not a pattern
+WAIT_DAYS = 7
 EVERY_DAYS = 14
 
 REPLY_OUT = ('rejected', 'interview', 'assessment', 'offer')
@@ -77,8 +81,8 @@ def _rows(c, since=None):
     args = ()
     if since:
         sql += ' AND j.applied_at >= ?'; args = (since,)
-    out = []
-    for r in c.execute(sql, args):
+    out, itv = [], stats.reached_interview(c)
+    for r in c.execute(sql, args).fetchall():
         r = dict(r)
         oc, st = r['outcome'], r['stage']
         a = _parse(r['applied_at'])
@@ -87,9 +91,14 @@ def _rows(c, since=None):
                     'fit_band': fit_band(r['fit_score']), 'coverage_band': coverage_band(r['ats_after']),
                     'age_band': age_band(r['posted_at'], r['applied_at'], r['found_at']),
                     'weekday': a.strftime('%A') if a else None,
-                    'reply': oc in REPLY_OUT or st in REPLY_STAGE,
-                    'interview': oc in INTERVIEW_OUT or st in INTERVIEW_STAGE})
+                    'reply': oc in REPLY_OUT or st in REPLY_STAGE or r['id'] in itv,
+                    'interview': oc in INTERVIEW_OUT or st in INTERVIEW_STAGE or r['id'] in itv,
+                    'days': (dt.datetime.now().astimezone() - a).days if a else None})
     return out
+
+
+def _waiting(r):
+    return not r['reply'] and r['days'] is not None and r['days'] < WAIT_DAYS
 
 
 def _pct(k, n):
@@ -105,6 +114,8 @@ def _flag(rate, rest_rate, n):
         return None
     hi, lo = max(rate, rest_rate), min(rate, rest_rate)
     if lo > 0 and hi / lo < MIN_RATIO:
+        return None
+    if hi / 100 * n < MIN_HITS:       # answers behind a good rate, or expected from an average one
         return None
     return 'better' if diff > 0 else 'worse'
 
@@ -195,9 +206,9 @@ def suggestions(segs, total, prof=None):
         if gp:
             parts.append(PLATFORM_NAMES.get(gp[0][1]['value'], gp[0][1]['value']))
         m, s = (gf or low_fit_bad)[0]
-        lead = f"{word(m).capitalize()} come mostly from {' and '.join(parts + ['fit >= 85'])}" if gf else \
+        lead = f"Jobs with fit >= 85{' and jobs from ' + parts[0] if parts else ''} lead to {word(m)} more often" if gf else \
             f"Jobs with {_name('fit_band', s['value'])} rarely lead to {word(m)}"
-        rate = f" ({s[f'{m}_rate']:g}% of {s['n']} vs {s[f'rest_{m}_rate']:g}% for the rest)"
+        rate = (f" (fit {s['value']}: {s[f'{m}_rate']:g}% of {s['n']} applications vs {s[f'rest_{m}_rate']:g}% for the rest)")
         proposed = 80 if gf else (75 if s['value'] == '< 75' else 85)
         if isinstance(sf, (int, float)) and sf < proposed:
             add(lead + rate + f'; consider raising shortlist_fit to {proposed} (now {sf}).',
@@ -289,13 +300,13 @@ def due(c=None, now=None, n=None):
     """Should the fortnightly suggestion step run? (>= 14 days since last shown and >= MIN_TOTAL applications)."""
     if n is None:
         with db.connect() as c2:
-            n = c2.execute('SELECT COUNT(*) FROM jobs WHERE applied_at IS NOT NULL').fetchone()[0]
+            n = sum(not _waiting(r) for r in _rows(c2))
     last = _parse(_state().get('last_shown'))
     now = now or dt.datetime.now().astimezone()
     days = (now - last).days if last else None
     if n < MIN_TOTAL:
         return {'due': False, 'applications': n, 'days_since_last': days,
-                'reason': f'{n} applications so far; suggestions start at {MIN_TOTAL}'}
+                'reason': f'{n} applications answered or older than {WAIT_DAYS} days so far; suggestions start at {MIN_TOTAL}'}
     if days is not None and days < EVERY_DAYS:
         return {'due': False, 'applications': n, 'days_since_last': days,
                 'reason': f'last suggestions {days} days ago; next after {EVERY_DAYS}'}
@@ -321,12 +332,14 @@ def report(days=None, prof=None):
         p = prof or rules.profile()
     except Exception:
         p = {}
+    waiting = [r for r in rows if _waiting(r)]
+    rows = [r for r in rows if not _waiting(r)]
     total = len(rows)
     segs = segments(rows)
     flagged = [{'dimension': k, 'label': d['label'], 'value': s['value'], 'n': s['n'],
                 'metric': m, 'flag': s[f'{m}_flag'], 'rate': s[f'{m}_rate'], 'rest_rate': s[f'rest_{m}_rate']}
                for k, d in segs.items() for s in d['segments'] for m in ('interview', 'reply') if s[f'{m}_flag']]
-    return {'applications': total, 'days': int(days) if days else None,
+    return {'applications': total, 'waiting': len(waiting), 'days': int(days) if days else None,
             'overall': {'replies': sum(r['reply'] for r in rows), 'interviews': sum(r['interview'] for r in rows),
                         'reply_rate': _pct(sum(r['reply'] for r in rows), total),
                         'interview_rate': _pct(sum(r['interview'] for r in rows), total)},
@@ -334,7 +347,7 @@ def report(days=None, prof=None):
             'suggestions': suggestions(segs, total, p),
             'thresholds': {'min_segment': MIN_N, 'min_applications': MIN_TOTAL, 'min_diff_points': MIN_DIFF,
                            'min_ratio': MIN_RATIO},
-            'schedule': due(n=total) if not days else due(),
+            'schedule': due(),
             'note': 'Suggestions only: nothing is changed automatically. Change a setting on the Settings page if you agree.'}
 
 

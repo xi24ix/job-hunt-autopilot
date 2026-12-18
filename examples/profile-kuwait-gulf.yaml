@@ -1,10 +1,12 @@
-# Example profile: candidate based in Kuwait, onsite/hybrid in Kuwait, remote worldwide.
-# Copy to your data folder as profile.yaml and edit. Role families point at variants in facts.yaml.
+# Country pack: Kuwait and the wider Gulf (onsite/hybrid in Kuwait, remote worldwide). Fictional example profile: copy it to
+# your data folder as profile.yaml and edit the lines marked CHANGE. Board notes: skills/job-hunt/references/regions.md.
+# Search URLs are starting points: {q} = query, {q_slug} = query-with-dashes. Role families point at variants in facts.yaml.
 
 candidate:
-  base_city: Kuwait City
-  country: Kuwait
+  base_city: Kuwait City         # CHANGE
+  country: Kuwait                # CHANGE
   timezone: Asia/Kuwait          # UTC+3
+  # nationality: ASK             # optional; e.g. "Indian". Used by the nationalization filter (GCC "nationals only" posts)
 
 caps:
   per_day_total: 20              # hard stop
@@ -52,11 +54,18 @@ interview_prep:                  # "Prepare for interview" on the dashboard (lik
   auto_generate: false           # true: build the full prep pack automatically when a job moves to interview (uses Claude)
 
 salary_floor:                    # compared only when a post states salary in the same currency
-  onsite: {currency: KWD, monthly: 800}
-  remote: {currency: USD, monthly: 2000}
+  onsite: {currency: KWD, monthly: 800}    # CHANGE (monthly package)
+  remote: {currency: USD, monthly: 2000}   # CHANGE (remote roles paid in USD)
+
+salary_benchmarks:               # ILLUSTRATIVE placeholders, not data: replace with a published salary guide you trust
+  illustrative: true
+  source: "illustrative placeholder (Kuwait, Dec 2026): replace with a salary guide"
+  default: {currency: KWD, low: 800, median: 1200, high: 1900}     # per month
+  families:
+    product: {currency: KWD, low: 1100, median: 1600, high: 2400}
 
 locations:
-  onsite_hybrid_allowed: [Kuwait]
+  onsite_hybrid_allowed: [Kuwait]   # CHANGE: places you accept onsite/hybrid
   remote_allowed_markers:        # remote job passes if its LOCATION field has one of these
     - worldwide
     - anywhere
@@ -116,7 +125,7 @@ hard_reject_phrases:             # Kuwait posts often restrict by nationality
   - uae nationals only
   - female only
 
-title_exclude:                   # case-insensitive substrings
+title_exclude:                   # CHANGE: remove your own occupation if it is here; whole words, case ignored
   - intern
   - internship
   - trainee
@@ -146,17 +155,18 @@ title_exclude:                   # case-insensitive substrings
 
 blacklist_companies: []          # add names here, or click "Never this company" on the dashboard
 
-# Role families, in priority order. "variant" = a variant name in facts.yaml.
+# Role families, in priority order. "variant" = a variant name in facts.yaml (PM is the sample's only one: make one per kind
+# of job in Resume Studio and put its name here).
 # "queries" = keywords searched with each platform's past-24-hours filter.
-role_families:
+role_families:                   # CHANGE: the kinds of jobs you want, with your own resume variants
   - key: ai_transformation
     priority: 1
-    variant: AIT
+    variant: PM
     label: AI Transformation & Strategy
     queries: ["AI consultant", "AI transformation", "AI strategy", "digital transformation", "head of AI", "AI lead", "innovation manager"]
   - key: ai_engineering
     priority: 1
-    variant: AI
+    variant: PM
     label: AI Engineering & AI Products
     queries: ["AI engineer", "generative AI", "LLM", "AI developer", "AI solutions", "AI product manager", "conversational AI", "full stack developer"]
   - key: product
@@ -166,32 +176,34 @@ role_families:
     queries: ["product manager", "product owner", "digital product"]
   - key: project
     priority: 2
-    variant: PJM
+    variant: PM
     label: Project & Delivery Management
     queries: ["project manager", "IT project manager", "delivery manager", "program manager"]
   - key: business_development
     priority: 3
-    variant: BD
+    variant: PM
     label: Business Development
     queries: ["business development manager", "partnerships manager", "presales", "solutions consultant"]
   - key: it
     priority: 3
-    variant: IT
+    variant: PM
     label: IT Management & Systems
     queries: ["IT manager", "IT consultant", "IT solutions", "systems implementation"]
   - key: digital_marketing
     priority: 4
-    variant: DM
+    variant: PM
     label: Digital Marketing
     queries: ["digital marketing manager", "marketing manager", "growth manager"]
   - key: design
     priority: 4
-    variant: UIUX
+    variant: PM
     label: UI/UX & Graphic Design
     queries: ["UI UX designer", "product designer", "graphic designer"]
 
 # Which families to search for remote roles (remote is global competition: stay focused)
 remote_families: [ai_transformation, ai_engineering, product, design]
+
+platform_order: [linkedin, bayt, gulftalent, naukrigulf, indeed, remote_boards]
 
 platforms:
   linkedin:

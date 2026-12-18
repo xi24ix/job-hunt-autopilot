@@ -36,18 +36,27 @@ CREATE INDEX IF NOT EXISTS warm_paths_job ON warm_paths(job_id);
 
 # Likely hiring-manager titles by the function a job title belongs to (first match wins).
 MANAGER_TITLES = [
-    (r'product', ['Head of Product', 'Director of Product', 'VP Product', 'Group Product Manager']),
-    (r'design|ux|ui\b', ['Head of Design', 'Design Director', 'Design Manager']),
+    (r'\bproducts?\b(?!ion)', ['Head of Product', 'Director of Product', 'VP Product', 'Group Product Manager']),
+    (r'\bdesign|\bux\b|\bui\b', ['Head of Design', 'Design Director', 'Design Manager']),
     (r'data scien|machine learning|\bml\b|\bai\b|artificial intelligence', ['Head of AI', 'Head of Data Science', 'Director of AI', 'AI Lead']),
-    (r'data|analytics|\bbi\b|analyst', ['Head of Data', 'Analytics Manager', 'Director of Analytics']),
-    (r'engineer|developer|software|devops|sre|platform|backend|frontend|full.?stack', ['Engineering Manager', 'Head of Engineering', 'Director of Engineering', 'CTO']),
-    (r'security|cyber', ['Head of Information Security', 'CISO', 'Security Manager']),
+    (r'financial analyst|\baccountants?\b', ['Finance Manager', 'Finance Director', 'CFO']),
+    (r'\bdata|analytics|\bbi\b|analyst', ['Head of Data', 'Analytics Manager', 'Director of Analytics']),
+    (r'\b(?:civil|mechanical|electrical|structural|construction|quantity surveyor)\b',
+     ['Engineering Manager', 'Construction Manager', 'Project Director']),
+    (r'developer|software|devops|\bsre\b|platform|backend|frontend|full.?stack|engineer|\barchitect\b', ['Engineering Manager', 'Head of Engineering', 'Director of Engineering', 'CTO']),
+    (r'cyber|(?:information|it|network|cloud|application|data) security|security (?:analyst|engineer|architect)', ['Head of Information Security', 'CISO', 'Security Manager']),
     (r'market|growth|brand|content|seo', ['Head of Marketing', 'Marketing Director', 'CMO']),
-    (r'sales|business development|account', ['Head of Sales', 'Sales Director', 'Head of Business Development']),
-    (r'finance|account|audit|treasury|tax', ['Finance Manager', 'Finance Director', 'CFO']),
-    (r'\bhr\b|human resources|people|talent', ['HR Manager', 'Head of People', 'HR Director']),
+    (r'\bsales|business development|account (?:exec|manag)', ['Head of Sales', 'Sales Director', 'Head of Business Development']),
+    (r'financ|account|audit|treasur|\btax', ['Finance Manager', 'Finance Director', 'CFO']),
+    (r'nurs|midwi|clinic|patient|\bward\b', ['Director of Nursing', 'Nurse Manager', 'Clinical Manager']),
+    (r'doctor|physician|surgeon|medical|pharmac|therap|\bdent(?:al|ist)', ['Medical Director', 'Clinic Manager', 'Head of Department']),
+    (r'teach|lectur|tutor|school|professor', ['Principal', 'Head of School', 'Academic Director']),
+    (r'\blegal|lawyer|counsel|paralegal|complian', ['General Counsel', 'Head of Legal', 'Head of Compliance']),
+    (r'chef|cook|restaurant|hotel|hospitality|front desk|barista|waiter', ['General Manager', 'Executive Chef', 'Hotel Manager']),
+    (r'customer (?:service|support|success|care)|call cent', ['Head of Customer Service', 'Customer Support Manager']),
+    (r'\bhr\b|human resources|people|talent|recruit', ['HR Manager', 'Head of People', 'HR Director']),
     (r'project|program|delivery|scrum|agile', ['PMO Head', 'Head of Delivery', 'Program Director']),
-    (r'operation|supply|logistic', ['Operations Manager', 'Head of Operations', 'COO']),
+    (r'operation|supply|logistic|warehouse|driver|production|manufactur|\bretail|\bstore', ['Operations Manager', 'Head of Operations', 'COO']),
     (r'transformation|strategy|innovation|digital', ['Head of Digital Transformation', 'Chief Digital Officer', 'Head of Strategy']),
 ]
 
@@ -80,7 +89,8 @@ def searches(job, F):
             seen.add(sch.lower())
             out.append({'relation': 'alumni', 'label': f'{sch} alumni at {co}', 'url': search_url(f'"{co}" "{sch}"')})
     for t in manager_titles(job['title'])[:2]:
-        out.append({'relation': 'hiring_manager', 'label': f'{t} at {co}', 'url': search_url(f'"{co}" {t}')})
+        out.append({'relation': 'hiring_manager', 'label': f'{t} at {co}',
+                    'url': search_url(f'"{co}" ' + ('manager' if t.startswith('Hiring manager') else t))})
     out.append({'relation': 'recruiter', 'label': f'Recruiters at {co}',
                 'url': search_url(f'"{co}" (recruiter OR "talent acquisition")')})
     return out

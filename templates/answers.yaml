@@ -3,6 +3,7 @@
 # A value of ASK means: not known yet. A required question that needs it sends the job to "Needs you".
 # New form questions are added under `learned:` automatically when you answer them (dashboard or chat), so the
 # bank keeps growing and reworded versions of the same question are answered for you next time.
+# You don't have to fill everything: leave ASK where you are unsure (or a country you won't apply in).
 
 identity:
   first_name: ASK
@@ -68,7 +69,7 @@ experience:
   years_by_skill:                  # used for "How many years of experience with X?"
     example_skill: 0
   unknown_skill_rule: >
-    If the skill is not listed and not in content.py, answer 0 when the field is numeric and optional;
+    If the skill is not listed and not in facts.yaml, answer 0 when the field is numeric and optional;
     if required and the skill clearly maps to a listed one, use that; otherwise send the job to Needs you.
 
 certifications:

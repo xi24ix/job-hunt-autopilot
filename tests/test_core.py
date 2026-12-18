@@ -87,7 +87,10 @@ class Rules(unittest.TestCase):
     def test_remote_rules(self):
         self.assertIsNone(rules.hard_filter(self.job(location='Remote: EMEA', work_mode='remote'), self.p, self.c))
         self.assertIsNotNone(rules.hard_filter(self.job(location='Remote: United States', work_mode='remote'), self.p, self.c))
-        self.assertIsNotNone(rules.hard_filter(self.job(location='Remote', work_mode='remote', description='Join us.'), self.p, self.c))
+        # nothing says where it hires: kept and marked unclear (scoring gives it few logistics points), not thrown away
+        bare = self.job(location='Remote', work_mode='remote', description='Join us.')
+        self.assertIsNone(rules.hard_filter(bare, self.p, self.c))
+        self.assertIn('does not say', rules.unclear_place(bare, self.p))
 
     def test_nationality_and_title(self):
         self.assertIsNotNone(rules.hard_filter(self.job(description='Nationality: Emirati. Own the roadmap.'), self.p, self.c))

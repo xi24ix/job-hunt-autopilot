@@ -1,6 +1,7 @@
 # Dashboard API (local, 127.0.0.1 only)
 
-Server: `scripts/dashboard/server.py` (stdlib). All JSON. Errors: `{"error": "..."}` with 4xx/5xx.
+Server: `scripts/dashboard/server.py` (stdlib). All JSON. Errors: `{"error": "..."}`, a plain sentence to show as is:
+400 bad request, 404 not found, 409 the job changed since the page loaded (reload it), 503 setup problem or tracker busy, 500 anything else.
 The page polls; nothing pushes. Suggested: `/api/pulse` every 4 s, the rest on demand or when `pulse.version` changes.
 
 ## Live
@@ -10,8 +11,11 @@ The page polls; nothing pushes. Suggested: `/api/pulse` every 4 s, the rest on d
  "now": "2026-12-18T10:02:15+03:00",
  "run": {"id": 7, "kind": "daily", "started": "...", "finished": null} ,   // latest run; finished null = running now
  "tasks_running": 1,
- "counts": {"ready": 4, "needs_you": 2, "applied_today": 3, "cap_left": 17, "questions": 1}}
+ "counts": {"ready": 4, "needs_you": 2, "applied_today": 3, "cap_left": 17, "questions": 1},
+ "setup": null}
 ```
+`setup` is null when all is well, else `{"kind", "file", "home", "text"}`: show `text` as a banner. `file` is null when the whole
+data folder is missing; the counts are then all 0.
 `GET /api/events?since=<event id>&limit=50` → newest first
 ```json
 [{"id": 412, "ts": "...", "kind": "status", "job_id": "linkedin:123", "title": "AI Product Manager", "company": "Acme",
@@ -30,14 +34,19 @@ good_fit, tailored, applied, responded, interviews}, `by_platform` [], `by_famil
 ```json
 {"applied_today": 3, "cap_left": 17, "per_platform_today": {"linkedin": 2},
  "jobs": [{"id","platform","title","company","location","work_mode","fit_score","ats_before","ats_after","apply_type","url",
-           "resume_url": "/files/out/linkedin_123/Name-Resume.pdf", "family", "found_at", "salary_text"}]}
+           "resume_url": "/files/out/linkedin_123/Name-Resume.pdf", "family", "found_at", "salary_text"}],
+ "no_link": []}
 ```
-`GET /api/jobs?status=<status|group>&q=<search>&limit=` groups: `applied`, `needs_you`, `pipeline` (shortlisted, maybe, tailored),
+`no_link` has the same row shape: jobs without a web link, which an apply session cannot open ("Apply to these yourself").
+`GET /api/jobs?status=<status|group>&q=<search>&limit=500&offset=0` groups: `applied`, `needs_you`, `pipeline` (shortlisted, maybe, tailored),
 `closed` (skipped, failed, closed, low_fit, filtered_out). Rows: id, platform, title, company, location, work_mode, fit_score,
 ats_after, status, status_reason, outcome, applied_at, found_at, url, resume_url.
 `GET /api/job/<id>` → full row + `fit_reasons` (object), `ats` (before/after reports with `terms`, `gaps`, `parse_checks`), `events`, `questions`, `resume_url`.
-`POST /api/job/<id>/action` `{"action": "skip"|"restore"|"done_by_me"|"outcome"|"blacklist"|"approve", "value": "..."}`
-(`approve` marks status `queued` = "user wants this applied next session").
+`POST /api/job/<id>/action` `{"action": "skip"|"restore"|"done_by_me"|"outcome"|"blacklist"|"approve"|"note"|"undo", "value": "..."}`
+(`approve` marks status `queued` = "user wants this applied next session"; 400 for a job without a link).
+`undo` puts back exactly what the last skip, restore, done_by_me, approve or blacklist on that job changed, including the company's
+other jobs and the block list. It is kept in memory, so it is gone after a server restart. 409 when the job has changed since.
+`skip`, `approve`, `restore` and `done_by_me` also answer 409 when the job's status no longer allows them (e.g. already applied).
 `GET /api/questions` → open questions grouped by meaning (reworded duplicates merged), newest first:
 `[{id, question, source: "needs_you"|"drafted", suggestion (drafted answer to confirm, or null), options: ["Yes","No"]|null,
    field_type, blocking (jobs stuck on it), jobs_waiting, jobs: [{job_id, title, company, status}], ts}]`
@@ -224,7 +233,7 @@ Their `result`: `{"job_id", "notes", "warnings", "followup_id" | "prep_url" | "w
 ```json
 {"profile_version": "6f4bc8e47f57", "path": "/Users/x/JobHunt/profile.yaml",
  "sections": [{"key": "caps", "title": "Caps", "help": "How many applications, and how fast.",
-   "fields": [{"key": "caps.per_day_total", "label": "Applications per day (hard stop)", "help": "...", "type": "number",
+   "fields": [{"key": "caps.per_day_total", "label": "Most applications per day", "help": "...", "type": "number",
                "value": 15, "min": 1, "max": 40},
               {"key": "caps.per_platform_per_day.linkedin", "label": "LinkedIn per day", "type": "number", "value": 10,
                "min": 0, "max": 40, "group": "Per platform"}]}]}
@@ -239,7 +248,7 @@ Role families use indexed keys (`role_families.0.queries`); to add or remove a f
 `POST /api/settings` `{"changes": {"caps.per_day_total": 12, "salary_floor.onsite.monthly": 900}, "profile_version": "..."}`
 → `{"ok": true, "warnings": ["LinkedIn cap 25 is above 20/day: ..."], "profile_version": "<new>", "changed": [...],
 "backup": "profile.backup-20261218-101500.yaml" | null}` or `{"ok": false, "errors": [{"key": "caps.per_day_total",
-"error": "Applications per day (hard stop): must be between 1 and 40"}], "warnings": [], "profile_version": "<current>"}`.
+"error": "Most applications per day: must be between 1 and 40"}], "warnings": [], "profile_version": "<current>"}`.
 All-or-nothing; comments and layout of profile.yaml are kept. Pass the `profile_version` you loaded: if the file changed
 since, the save is refused (reload). Show `warnings` after a successful save (they don't block). The first save of a
 session writes a backup next to profile.yaml (last 5 kept).
@@ -336,7 +345,8 @@ Open columns sort by `next_step_at` (soonest first), then longest in stage; clos
 
 `POST /api/job/<id>/stage` `{"stage": "interview", "note"?, "next_step"?, "next_step_at"?, "contact"?}` →
 `{"ok": true, "id", "from": "screening", "stage": "interview", "outcome": "interview", "hooks"?: {...}}`
-(`{"ok": true, "unchanged": true}` when already there). Unknown stage → 400. Aliases accepted ("Final round", "screen", "hired").
+(`{"ok": true, "unchanged": true}` when already there; `"undone": true` when it takes back a move made in the last 24 hours:
+stage date, outcome, next step and automatic follow-ups return to what they were). Unknown stage → 400. Aliases accepted ("Final round", "screen", "hired").
 `POST /api/job/<id>/next-step` `{"next_step"?, "next_step_at"?, "contact"?}` (empty string clears) → `{"ok", "next_step", "next_step_at", "contact"}`.
 `GET /api/job/<id>/interviews` → `{"job_id", "title", "company", "stage", "stage_at", "next_step", "next_step_at", "contact",
 "interviews": [{"id", "job_id", "round", "kind", "at", "with_whom", "notes", "result", "created_at", "updated_at", "label": "Round 1: Video"}]}`.
@@ -368,7 +378,7 @@ dashboard/chat), `form` (answered from a form question), `imported` (already in 
 
 `POST /api/answers` `{"question", "answer", "options"?}` → `{"ok": true, "entry": {...}, "answered_open"?: {"answered_questions", "unblocked_jobs"}}`
 (open form questions with the same meaning are answered too), or, when a saved question means the same
-(`answers.similarity ≥ threshold`): `{"ok": false, "duplicate_of": {<learned entry>}, "score": 0.8, "message"}` → offer to update that one.
+(`answers.similarity ≥ threshold`: the same meaning in other words, never just alike): `{"ok": false, "duplicate_of": {<learned entry>}, "score": 0.8, "message"}` → offer to update that one.
 `POST /api/answers/update` `{"key": "availability.notice_period", "answer": "30 days"}` (structured; comments kept) or
 `{"norm": "<id>", "answer", "question"?, "options"?}` (learned; a new wording that collides returns `duplicate_of`).
 `POST /api/answers/clear` `{"key"}` → sets a structured key back to `ASK`. `POST /api/answers/delete` `{"norm"}` removes a
@@ -406,7 +416,7 @@ CLI: `jh.py export <view> [--format md|json] [--out file] [--<filter> value]` wr
 
 `GET /api/learning?days=<optional window>` → reply and interview rates by segment, and targeting suggestions
 ```json
-{"applications": 20, "days": null,
+{"applications": 20, "waiting": 3 (sent under 7 days ago, no answer yet: not in the rates), "days": null,
  "overall": {"replies": 10, "interviews": 5, "reply_rate": 50.0, "interview_rate": 25.0},
  "segments": {"platform": {"label": "Source", "segments": [{"value": "bayt", "n": 10, "replies": 10, "interviews": 5,
      "reply_rate": 100.0, "interview_rate": 50.0, "rest_reply_rate": 0.0, "rest_interview_rate": 0.0,
