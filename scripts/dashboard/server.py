@@ -397,7 +397,10 @@ def _disposition(name):
 
 def _page():
     """index.html and its Content-Security-Policy: only this server's own scripts run, whatever a job posting contains."""
-    b = (HERE / 'index.html').read_bytes()
+    def stamp(m):   # the file's change time, so a browser never keeps an old script or style after an update
+        f = HERE / 'assets' / m.group(1).decode()
+        return b'/assets/%s?v=%d' % (m.group(1), f.stat().st_mtime_ns // 1000000 if f.is_file() else 0)
+    b = re.sub(rb'/assets/([\w.-]+\.(?:css|js))(?:\?v=\d+)?', stamp, (HERE / 'index.html').read_bytes())
     inline = ' '.join("'sha256-" + base64.b64encode(hashlib.sha256(x).digest()).decode() + "'" for x in re.findall(rb'<script>(.*?)</script>', b, re.S))
     return b, {'Content-Security-Policy': f"default-src 'self'; script-src 'self' {inline}; style-src 'self' 'unsafe-inline'; "
                                           "img-src 'self' data:; base-uri 'none'; form-action 'self'"}

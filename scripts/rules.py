@@ -409,6 +409,20 @@ def reject_phrase(j, p):
     return None
 
 
+def posting_age(j, p):
+    """(days, limit in days). A job found in a first or catch-up search (features/lookback.py) is measured against that search's
+    window, at the moment it was found; any other job against max_posting_age_days, now. ValueError for an unreadable date."""
+    def when(s):
+        return dt.datetime.fromisoformat(str(s).replace('Z', '+00:00')).astimezone(dt.timezone.utc)
+    limit, at = p['thresholds']['max_posting_age_days'], dt.datetime.now(dt.timezone.utc)
+    back = j.get('lookback_days') or 0
+    if back > limit:
+        limit = back
+        if j.get('found_at'):
+            at = when(j['found_at'])
+    return int((at - when(j['posted_at'])).total_seconds() // 86400), limit
+
+
 def hard_filter(j, prof=None, c=None):
     """Return None if the job passes, else a short reason an ordinary reader understands. The part before " (" is the
     group shown in the statistics."""
@@ -434,9 +448,9 @@ def hard_filter(j, prof=None, c=None):
                     f"you asked for {float(floor['monthly']):,.0f})")
     if j.get('posted_at'):
         try:
-            age = (dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(str(j['posted_at']).replace('Z', '+00:00')).astimezone(dt.timezone.utc)).days
-            if age > p['thresholds']['max_posting_age_days']:
-                return f"posted too long ago ({age} days; your limit is {p['thresholds']['max_posting_age_days']})"
+            age, limit = posting_age(j, p)
+            if age > limit:
+                return f"posted too long ago ({int(age)} days; your limit is {limit})"
         except ValueError:
             pass
     return company_cap(j, p, c) if c is not None else None
@@ -514,7 +528,8 @@ def gate(c, jid, prof=None):
 
 def freshness(posted_at=None, found_at=None, now=None):
     """(posted_hours, apply_by, basis). Age from posted_at, else found_at. apply_by = posting time + 48 h: about half of
-    a posting's applications arrive in its first two days and recruiters often read early applicants first."""
+    a posting's applications arrive in its first two days and recruiters often read early applicants first. A job found late
+    gets 24 h from when it was found."""
     basis = 'posted_at'
     d = None
     for v, b in ((posted_at, 'posted_at'), (found_at, 'found_at')):
@@ -530,7 +545,14 @@ def freshness(posted_at=None, found_at=None, now=None):
     if d.tzinfo is None:
         d = d.astimezone()
     n = now or dt.datetime.now().astimezone()
-    return round(max((n - d).total_seconds() / 3600, 0.0), 1), (d + dt.timedelta(hours=48)).isoformat(timespec='minutes'), basis
+    by = d + dt.timedelta(hours=48)
+    if basis == 'posted_at' and found_at:      # found later than that (a first or catch-up search): a day from when it was found
+        try:
+            f = dt.datetime.fromisoformat(str(found_at).strip().replace('Z', '+00:00'))
+            by = max(by, (f if f.tzinfo else f.astimezone()) + dt.timedelta(hours=24))
+        except ValueError:
+            pass
+    return round(max((n - d).total_seconds() / 3600, 0.0), 1), by.isoformat(timespec='minutes'), basis
 
 
 QUEUE_FRESH_PER_HOUR = 0.25   # rank points lost per hour since posting (6 per day)

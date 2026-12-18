@@ -367,6 +367,14 @@ class RemoteBoards(Home):
         self.assertEqual(by['himalayas']['salary_text'], 'GBP 30-40 per hour')
         self.assertEqual((by['wwr']['location'], by['wwr']['url']), ('Remote: Poland', 'https://wwr.example/a'))
 
+    def test_stated_place(self):
+        for text, want in (('<p>Headquarters: Remote - US</p><p>About</p>', 'US'), ('Headquarters: New York, NY; Remote, US\nURL: x', 'US'),
+                           ('Headquarters: Germany (Remote)', 'Germany'), ('Headquarters: EMEA - Remote, UNITED STATES - Remote', 'EMEA'),
+                           ('Headquarters: San Francisco, CA, or Remote within Canada or United States', 'Canada or United States'),
+                           ('Location: Remote, USA', 'USA'), ('Headquarters: Remote - U.S.', 'U.S.'), ('Headquarters: Remote', ''), ('Headquarters: Berlin', ''), ('', '')):
+            got = CR.stated_place(text)
+            self.assertTrue(got.startswith(want) if want == 'EMEA' else got == want, (text, got))
+
     def test_settings_problems_are_explained(self):
         f = Path(os.environ['JOB_HUNT_HOME']) / 'profile.yaml'
         p = yaml.safe_load(f.read_text())

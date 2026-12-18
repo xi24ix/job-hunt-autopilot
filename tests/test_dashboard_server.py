@@ -67,6 +67,11 @@ class Base(unittest.TestCase):
 
 
 class Access(Base):
+    def test_page_files_carry_their_change_time(self):
+        page = self.req('GET', '/')[1].decode()
+        for f in ('app.css', 'app.js', 'views.js'):
+            self.assertIn(f"/assets/{f}?v={(server.HERE / 'assets' / f).stat().st_mtime_ns // 1000000}", page)
+
     def test_paths_outside_the_served_folders_are_404(self):
         for p in ('/files/../profile.yaml', '/files/out/../profile.yaml', '/files/out/%2e%2e/profile.yaml', '/files/..%2fprofile.yaml',
                   '/files//etc/passwd', '/files/data/jobs.db', '/assets/..%2f..%2fserver.py', '/assets/../server.py'):

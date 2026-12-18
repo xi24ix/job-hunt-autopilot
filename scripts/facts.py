@@ -107,6 +107,8 @@ _MUL = {'k': 1e3, 'thousand': 1e3, 'hundred': 100, 'm': 1e6, 'mn': 1e6, 'mm': 1e
 _GROWTH = {'doubled': (2, 'x'), 'doubling': (2, 'x'), 'tripled': (3, 'x'), 'tripling': (3, 'x'), 'quadrupled': (4, 'x'), 'halved': (50, '%'),
            'halving': (50, '%'), 'by half': (50, '%'), 'in half': (50, '%'), 'twofold': (2, 'x'), 'threefold': (3, 'x'),
            'fivefold': (5, 'x'), 'tenfold': (10, 'x')}
+_LEVEL_NEXT = re.compile(r'\s+with\s+|(?:[,;(/]|\band\b|\s)\s*(?=(?:fluent|native|bilingual|expert|advanced|professional|proficient|intermediate|'
+                         r'conversational|basic|good|strong|excellent|working)\b)', re.I)
 _VAGUE = {'dozens': 24, 'hundreds': 200, 'thousands': 2000, 'millions': 2e6, 'billions': 2e9, 'multimillion': 2e6, 'multi-million': 2e6}
 _IDIOMS = re.compile(r'\b24/7\b|\b360[- ]degree|\b1[:-]1\b|\b(?:30-60-90|9[- ]to[- ]5)\b', re.I)
 
@@ -588,11 +590,12 @@ class Bank:
                 errors.append(f'{field}: number "{w}" does not appear in facts.yaml')
 
     def _check_languages(self, field, text, errors):
-        """"Fluent in X" / "native X speaker": the level must be the one given for that language."""
+        """("Native Arabic, expert English": each level covers only the languages up to the next level.)
+        "Fluent in X" / "native X speaker": the level must be the one given for that language."""
         entries = re.findall(r'([^\W\d_]+(?: [^\W\d_]+)?)\s*[(:,-]*\s*([^,;)\n]*)', str(self.facts.get('languages') or ''))
         for m in re.finditer(r'\b(fluent|native|bilingual)(?:ly)?\b([^.;]*)', text, re.I):
             for lang, level in entries:
-                if len(lang) > 2 and re.search(r'\b' + re.escape(lang) + r'\b', m.group(2).split(' with ')[0]) and level:
+                if len(lang) > 2 and re.search(r'\b' + re.escape(lang) + r'\b', _LEVEL_NEXT.split(m.group(2))[0]) and level:
                     ok = r'native|mother' if m.group(1).lower() == 'native' else r'fluent|native|bilingual|mother|\bC[12]\b'
                     if not re.search(ok, level, re.I):
                         errors.append(f'{field}: "{m.group(1)}" {lang}, but facts.yaml says {lang} ({level.strip()})')

@@ -336,6 +336,8 @@ def scam_flags(job, prof=None, c=None):
     if job.get('posted_at') and (pd := _parse_dt(job['posted_at'])):
         days = (_now() - pd).total_seconds() / 86400
         lim = ((p.get('thresholds') or {}).get('max_posting_age_days'))
+        if lim is not None and (job.get('lookback_days') or 0) > float(lim):     # found in a first or catch-up search
+            days, lim = rules.posting_age(job, p)
         if lim is not None and days > float(lim):
             add('stale', 'medium', f'posted {int(days)} days ago (limit {lim})', evidence=str(job['posted_at']), kind='ghost')
     return flags
@@ -785,8 +787,11 @@ def knockouts(job, prof=None, c=None):
             need = min(lvls)
             equiv = bool(_EQUIV.search(sent))
             st = 'unknown' if deg is None else 'met' if deg >= need else 'unmet'
-            put(_ko('degree', LEVEL_NAME[need] + (' or equivalent' if equiv else ''), st, clause, strict,
-                    'facts.yaml education', blocking=strict and not equiv, need=f"a {LEVEL_NAME[need]}",
+            # thresholds.missing_degree: list = past work is the proof, so a missing degree is shown as a gap and never decides
+            proof = st == 'unmet' and (p.get('thresholds') or {}).get('missing_degree') == 'list'
+            put(_ko('degree', LEVEL_NAME[need] + (' or equivalent' if equiv else ''), st, clause, strict and not proof,
+                    'your resume, website and past work are the proof (thresholds.missing_degree)' if proof else 'facts.yaml education',
+                    blocking=strict and not equiv and not proof, need=f"a {LEVEL_NAME[need]}",
                     have=f'yours: {LEVEL_NAME[deg]}' if deg is not None else None))
         # -- certifications
         alts = bool(re.search(r'\bor\b|/|\bone\s+of\b|\bany\s+of\b', sent))

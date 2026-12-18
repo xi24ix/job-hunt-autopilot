@@ -78,7 +78,7 @@ that apply too fast).
 Write `<folder>/profile.yaml` from the closest country pack in `${CLAUDE_PLUGIN_ROOT}/examples/` (UK, Germany, India,
 Australia, UAE, Saudi Arabia, Singapore, Netherlands, US-remote, Kuwait/Gulf; boards and norms in
 `${CLAUDE_PLUGIN_ROOT}/skills/job-hunt/references/regions.md`). Another country: start from the template and replace what is
-tied to the UAE: remote regions, reject phrases, Indeed's country address, and the Gulf boards (turn them off).
+tied to the UAE: remote regions, LinkedIn's remote region (regions.md, "LinkedIn places"), reject phrases, Indeed's country address, and the Gulf boards (turn them off).
 - Check every value, marked or not: packs also carry example role families, title exclusions (a technician, driver or intern
   must not exclude their own job) and "us/uk/eu only" phrases (remove the ones for places they can work in).
 - `role_families[].variant` must be a variant name from facts.yaml.
@@ -152,12 +152,13 @@ Only after `chrome` is ok. Use one tab. For each platform not yet ok:
 | Platform | Check URL | Signed in if | Login link |
 |---|---|---|---|
 | linkedin | https://www.linkedin.com/feed/ | stays on /feed with "Start a post" / "Me" menu | https://www.linkedin.com/login |
-| indeed | https://secure.indeed.com/settings/account | account settings load (logged out redirects to /auth) | https://secure.indeed.com/auth |
+| indeed | the country home page, e.g. https://kw.indeed.com/ (same host as its search address in profile.yaml) | a welcome with their name | https://secure.indeed.com/auth |
 | bayt | https://www.bayt.com/en/myworkspace-j/ | Dashboard loads; header menu has "My CV" and "Log Out" | https://www.bayt.com/en/login/ |
 | gulftalent | https://www.gulftalent.com/ | header shows their name/account menu, no "Sign in" | homepage → "Sign in" |
 | naukrigulf | https://www.naukrigulf.com/ | header shows their name/"My Naukrigulf", no "Login" | homepage → "Login" |
 | any other board | its homepage | header shows their name or an account menu, no "Sign in" | homepage → "Sign in" |
 
+Indeed: never open `secure.indeed.com/settings/account` to check; it can trigger an emailed security code.
 Redirected to a login/authwall/"Sign in" page = not signed in. When unsure, ask the user to glance at the tab.
 Also suggest they complete each platform profile and upload a current CV there (some platforms apply with the profile CV).
 
@@ -178,4 +179,5 @@ Then `JH mark schedule ok` (or `skipped`).
 
 ## Finish
 Show the final checklist, then the three things they'll use: `/job-hunt:daily` (find + prepare),
-`/job-hunt:apply` (review the queue and say go), `/job-hunt:dashboard`. Offer to run the first daily search now.
+`/job-hunt:apply` (review the queue and say go), `/job-hunt:dashboard`. Offer to run the first daily search now; say it looks
+back 7 days (30 on a site with few jobs for them), so it takes longer than the later ones.

@@ -172,6 +172,16 @@ class Knockouts(unittest.TestCase):
         self.assertEqual((k['status'], k['blocking']), ('unmet', False))
         self.assertEqual(kos('We value a high degree of ownership.'), {})
 
+    def test_missing_degree_can_be_listed_instead(self):
+        p = {'thresholds': {'missing_degree': 'list'}}
+        job = {'title': 'Project Manager', 'description': "Master's degree required. PMP certification required."}
+        k = {x['requirement']: x for x in q.knockouts(job, p)}
+        self.assertEqual([k["master's degree"][f] for f in ('status', 'strict', 'blocking')], ['unmet', False, False])
+        self.assertTrue(k['PMP']['blocking'])                     # only the degree rule changes
+        job['description'] = "Master's degree required."
+        self.assertEqual(q.eligibility_of(q.knockouts(job, p)), 'unknown')    # kept, with the gap visible
+        self.assertEqual(q.eligibility_of(q.knockouts(job, {})), 'fail')
+
     def test_sections(self):
         d = ("Requirements:\n- Master's degree in Computer Science\n- 5+ years of experience in product management\n"
              "Nice to have:\n- PMP certification\n- Fluent French\n\n"

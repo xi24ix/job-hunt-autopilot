@@ -27,7 +27,7 @@ thresholds:
   shortlist_fit: 65              # queue for applying at or above
   maybe_fit: 55
   min_ats_after: 60              # share of the job's stated requirements the tailored resume must cover
-  max_posting_age_days: 3
+  max_posting_age_days: 3        # in daily runs; a first search looks back 7 to 30 days
 
 salary_floor:                    # per month, compared when a post states salary (salary_check also converts roughly)
   onsite: {currency: USD, monthly: 9000}   # CHANGE (~108,000 a year)
@@ -100,10 +100,13 @@ remote_families: [product]       # families also searched as remote roles (remot
 
 platform_order: [linkedin, indeed, wellfound, builtin, remote_boards]
 
+# The date part of each address is for a daily run (last 24 hours). A run that looks back further changes it: discovery.md.
 platforms:
   linkedin:
     enabled: true
-    remote_search: "https://www.linkedin.com/jobs/search/?keywords={q}&location=United%20States&f_WT=2&f_TPR=r86400&sortBy=DD"
+    # unverified: check on the first run that the results are remote and in this country. If not, replace location=... with the
+    # place's geoId (regions.md, "LinkedIn places").
+    remote_search: "https://www.linkedin.com/jobs/search-results/?keywords={q}&location=United%20States&f_SAL=f_SA_id_225001%3A272001&f_TPR=r86400&sortBy=DD"
   indeed:
     enabled: true
     remote_search: "https://www.indeed.com/jobs?q={q}&l=Remote&fromage=1&sort=date"

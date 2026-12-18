@@ -184,7 +184,7 @@ main{max-width:1480px;margin:0 auto;padding:22px var(--pad) 80px}
 .rail{display:flex;flex-direction:column;gap:20px}
 .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:20px}
 .trio{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:start}
-.trio>:first-child{grid-row:span 2}
+.trio>:first-child{grid-row:span 2;align-self:stretch}
 .duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
 .stack{display:flex;flex-direction:column;gap:20px}
 

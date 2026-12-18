@@ -27,7 +27,7 @@ They open the dashboard for:
 
 ## Product Purpose
 
-The plugin finds jobs posted in the last 24 hours, filters them by the user's own rules, scores fit, tailors a
+The plugin finds jobs posted since the last run (7 to 30 days back the first time), filters them by the user's own rules, scores fit, tailors a
 truthful ATS-checked resume per job, and applies from the user's own Chrome only after the user approves.
 The dashboard is the window into that machine and the place where the user's decisions are made.
 Success: in under a minute the user knows what is ready and what needs them, and can act on it without leaving the page.

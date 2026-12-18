@@ -41,7 +41,7 @@ thresholds:
   shortlist_fit: 65              # apply at or above this
   maybe_fit: 55                  # below shortlist: keep as "maybe", never auto-apply
   min_ats_after: 60              # tailored resume must score at least this
-  max_posting_age_days: 3
+  max_posting_age_days: 3        # in daily runs; a first search looks back 7 to 30 days
 
 followups:                       # reminders + drafts after applying; the plugin never sends anything
   after_days: 7                  # first follow-up this many days after applying, if no response
@@ -157,7 +157,7 @@ blacklist_companies: []          # add names here, or click "Never this company"
 
 # Role families, in priority order. "variant" = a variant name in facts.yaml (PM is the sample's only one: make one per kind
 # of job in Resume Studio and put its name here).
-# "queries" = keywords searched with each platform's past-24-hours filter.
+# "queries" = keywords searched with each platform's date filter.
 role_families:                   # CHANGE: the kinds of jobs you want, with your own resume variants
   - key: ai_transformation
     priority: 1
@@ -205,20 +205,22 @@ remote_families: [ai_transformation, ai_engineering, product, design]
 
 platform_order: [linkedin, bayt, gulftalent, naukrigulf, indeed, remote_boards]
 
+# The date part of each address is for a daily run (last 24 hours). A run that looks back further changes it: discovery.md.
 platforms:
   linkedin:
     enabled: true
-    kuwait_search: "https://www.linkedin.com/jobs/search/?keywords={q}&location=Kuwait&f_TPR=r86400&sortBy=DD"
-    remote_search: "https://www.linkedin.com/jobs/search/?keywords={q}&location=Worldwide&f_WT=2&f_TPR=r86400&sortBy=DD"
+    kuwait_search: "https://www.linkedin.com/jobs/search-results/?keywords={q}&geoId=103239229&f_TPR=r86400&sortBy=DD"   # 103239229 = Kuwait
+    # LinkedIn remote: geoId 91000007 = EMEA, f_SAL = the page's Remote filter. Another region: regions.md, "LinkedIn places".
+    remote_search: "https://www.linkedin.com/jobs/search-results/?keywords={q}&geoId=91000007&f_SAL=f_SA_id_225001%3A272001&f_TPR=r86400&sortBy=DD"
   # Kuwait volume on the regional boards is small, and titles are inconsistent,
-  # so scan ALL Kuwait jobs from the last 24 hours and triage by title + snippet (no keyword).
+  # so scan ALL Kuwait jobs in the look-back window and triage by title + snippet (no keyword).
   bayt:
     enabled: true
-    kuwait_all_24h: "https://www.bayt.com/en/kuwait/jobs/?filters%5Bjb_last_modification_date_interval%5D%5B%5D=3"   # verified 2026-12-18 ("Past 24 hours" = 3)
+    kuwait_all_24h: "https://www.bayt.com/en/kuwait/jobs/?filters%5Bjb_last_modification_date_interval%5D%5B%5D=3"   # verified 2026-12-18 (3 = past 24 hours, 2 = 7 days, 1 = 30 days)
     kuwait_search: "https://www.bayt.com/en/kuwait/jobs/{q_slug}-jobs/?filters%5Bjb_last_modification_date_interval%5D%5B%5D=3"
   gulftalent:
     enabled: true
-    kuwait_all: "https://www.gulftalent.com/kuwait/jobs"   # no date filter; results table has a Date column, keep today/yesterday
+    kuwait_all: "https://www.gulftalent.com/kuwait/jobs"   # no date filter; results table has a Date column, keep rows inside the look-back window
     kuwait_search: "https://www.gulftalent.com/kuwait/jobs/title/{q_slug}"
   naukrigulf:
     enabled: true

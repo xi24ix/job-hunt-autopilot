@@ -138,8 +138,15 @@ def describe(p=None, text=None):
            F('thresholds.min_ats_after', 'Minimum requirement coverage', 'number',
              "The tailored resume must cover at least this share of the job's stated requirements (and pass the parse "
              'check) before it can be submitted.', min=0, max=100),
+           F('thresholds.missing_degree', "When a job asks for a degree you don't have", 'select',
+             'filter: skip the job. list: keep it when the rest matches well and show the degree as a gap; your resume, website and past '
+             'work are the proof. Forms are still answered truthfully. Licenses to practise are not affected.',
+             options=['filter', 'list'], **({} if _get(p, 'thresholds.missing_degree') else {'value': 'filter'})),
            F('thresholds.max_posting_age_days', 'Maximum posting age (days)', 'number', 'Older posts are filtered out.',
-             min=1, max=60)]
+             min=1, max=60),
+           F('thresholds.first_search_days', 'First search looks back (days)', 'number',
+             'The first time a job site is searched, and up to 30 days when it has few jobs for you. Later runs look at what is new '
+             'since the last one.', min=1, max=30, **({} if _get(p, 'thresholds.first_search_days') else {'value': 7}))]
 
     order = [k for k in (p.get('platform_order') or []) if k in plats] + [k for k in plats if k not in (p.get('platform_order') or [])]
     plf = [F('platform_order', 'Search order', 'list', 'Platforms are searched in this order.', options=list(plats))]
@@ -163,7 +170,7 @@ def describe(p=None, text=None):
                  F(f'role_families.{i}.priority', 'Priority', 'number', '1 = most important.', min=1, max=9, group=g),
                  F(f'role_families.{i}.variant', 'Resume version to start from', 'select' if variants else 'text',
                    'One of the base resumes in your facts.yaml.', group=g, **({'options': variants} if variants else {})),
-                 F(f'role_families.{i}.queries', 'Search words', 'list', 'Job titles to search for. Each one is searched for jobs posted in the last 24 hours.',
+                 F(f'role_families.{i}.queries', 'Search words', 'list', 'Job titles to search for. Each one is searched for jobs posted since the last run (a week or more the first time).',
                    group=g, required=True)]
 
     filt = [F('title_exclude', 'Skip titles containing', 'list', 'E.g. intern, driver. Capital letters do not matter.'),

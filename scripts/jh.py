@@ -61,6 +61,7 @@ def _db():
 
 def cmd_add(jobs):
     import db, rules
+    from features import lookback
     if isinstance(jobs, dict):               # {"jobs": [...]} or one job
         jobs = jobs['jobs'] if 'jobs' in jobs else [jobs]
     prof = rules.profile()
@@ -78,6 +79,9 @@ def cmd_add(jobs):
                 res['already_known'] += 1
                 seen.append({'id': jid, 'already_known': True, 'status': db.get(c, jid)['status']}); continue
             res['added'] += 1
+            back = lookback.window(c, j['platform'], prof)
+            if back > 1:
+                db.set_fields(c, jid, lookback_days=back)
             row = db.get(c, jid)
             if row['status'] != 'duplicate':
                 why = rules.hard_filter(row, prof, c)
@@ -907,8 +911,18 @@ def main(a):
         return out(cmd_add(data))
     if cmd == 'collect-remote':
         import collect_remote
-        jobs, errors = collect_remote.collect(int(a[0]) if a else 2)
-        r = cmd_add(jobs); r['source_errors'] = errors; r['fetched'] = len(jobs)
+        from features import lookback
+        if a:
+            days = int(a[0])
+        else:                        # these boards are read in one go, so a first search takes the wide window at once
+            with db.connect() as c:
+                pl = lookback.plan(c, 'remote_boards')
+            days = pl.get('widen_to') or max(2, pl['days'])
+        jobs, errors = collect_remote.collect(days)
+        r = cmd_add(jobs); r['source_errors'] = errors; r['fetched'] = len(jobs); r['days'] = days
+        if not errors:
+            with db.connect() as c:
+                lookback.record(c, 'remote_boards', min(days, lookback.MAX_DAYS), len(jobs))
         return out(r)
     if cmd == 'next-to-score':
         n = int(a[0]) if a else 15

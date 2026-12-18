@@ -6,12 +6,24 @@ fictional and illustrative: salary floors are monthly in local currency, and `sa
 placeholders (marked `illustrative: true`) to be replaced with a published salary guide the user trusts.
 
 Search URLs marked "unverified" in a pack's comments: on the first run, open the URL, check that the site's
-"last 24 hours / today" filter is applied, fix the parameter in profile.yaml if not, and say so in the run summary.
-General discovery rules (one tab, human pace, stop on CAPTCHA or login walls) are in `discovery.md`; they apply to
+date filter is applied, fix the parameter in profile.yaml if not, and say so in the run summary. The addresses hold the value for a
+daily run (last 24 hours); for a longer look-back window change it as described in `discovery.md`, "How far back".
+General discovery rules (one tab per board, human pace, stop on CAPTCHA or login walls) are in `discovery.md`; they apply to
 every board below. Boards that need an account: the user signs in; Claude never creates accounts.
 
 Norms below are common practice, not rules: when a posting asks for something else, follow the posting.
 Resumes stay English-only and truthful everywhere.
+
+## LinkedIn places (geoId)
+LinkedIn's search page takes a place as a number, `geoId`. Two are verified (Dec 2026): `91000007` = EMEA, `103239229` = Kuwait.
+For any other place, get it from LinkedIn and never guess it:
+1. Open https://www.linkedin.com/jobs/search-results/ signed in, type the place in the location box and pick it from the list.
+2. Copy the number after `geoId=` in the address.
+3. Put it in the LinkedIn address in profile.yaml (`geoId=<number>` instead of `location=...`) and check that the results are from there.
+
+The Gulf, UK, Germany and Netherlands packs search remote jobs in EMEA. For remote jobs in one country only, use its geoId. The
+Australia, India, Singapore and US packs name the country (`location=...`) because their geoId is not verified: check the
+results on the first run and switch to the geoId if they are wrong. "Worldwide" is not a place LinkedIn searches.
 
 ## United Kingdom: `examples/profile-uk.yaml`
 - Boards: LinkedIn, Indeed UK (`uk.indeed.com`, `fromage=1`), Reed, Totaljobs, CV-Library (off by default),
@@ -54,7 +66,7 @@ Resumes stay English-only and truthful everywhere.
   and defence roles needing citizenship or clearance are rejected by the pack (remove if eligible).
 
 ## United Arab Emirates: `examples/profile-uae.yaml`
-- Boards: LinkedIn, Bayt (all UAE jobs from the last 24 hours), GulfTalent, Naukri Gulf, Indeed AE, employer sites.
+- Boards: LinkedIn, Bayt (all UAE jobs in the look-back window), GulfTalent, Naukri Gulf, Indeed AE, employer sites.
 - CV: 2 pages; regional CVs often include nationality, visa status and a photo, but none is required and the plugin
   adds only what facts.yaml and answers.yaml hold. Notice period and visa status ("residence visa, transferable") are
   common form questions.
@@ -99,7 +111,7 @@ Resumes stay English-only and truthful everywhere.
   (Secret, TS/SCI) are rejected.
 
 ## Kuwait and the wider Gulf: `examples/profile-kuwait-gulf.yaml`
-The original pack: Kuwait onsite/hybrid plus remote worldwide, with Bayt, GulfTalent, Naukri Gulf and Indeed Kuwait.
+The original pack: Kuwait onsite/hybrid plus remote (LinkedIn: EMEA; remote boards: worldwide), with Bayt, GulfTalent, Naukri Gulf and Indeed Kuwait.
 Its role families and skip list are broad: change them to the user's own (lines marked `CHANGE`).
 Kuwaitization makes government roles and many bank roles national-only; see `JH nationalization`.
 

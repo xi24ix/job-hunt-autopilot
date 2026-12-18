@@ -421,7 +421,7 @@ function renderQueue(q) {
   const approved = q.jobs.filter(j => j.status === 'queued').length;
   const todo = q.jobs.filter(j => j.status !== 'queued'), topN = Math.min(Math.max(0, q.cap_left - approved), todo.length);
   $('#queue-sub').textContent = q.jobs.length
-    ? `${q.jobs.length} ready${approved ? `, ${approved} approved` : ''}. ${q.cap_left} left in today's cap of ${q.daily_cap}. Best fit first.`
+    ? `${q.jobs.length} ready${approved ? `, ${approved} approved` : ''}. ${q.cap_left} left in today's cap of ${q.daily_cap}. Best fit first, newer posts ahead.`
     : `${q.cap_left} left in today's cap of ${q.daily_cap}.`;
   $('#queue-tools').innerHTML = `${topN ? `<button class="btn" type="button" id="approve-top">${ic('check', 's')}${topN < todo.length ? `Approve top ${topN}` : `Approve all ${topN}`}</button>` : ''}
     <button class="btn primary" type="button" id="start-apply" aria-haspopup="dialog" aria-expanded="false"${approved ? '' : ' disabled'}>${ic('play', 's')}${approved ? `Start apply session<span class="n">${approved} approved</span>` : 'Approve jobs to start'}</button>`;
@@ -505,7 +505,7 @@ document.addEventListener('keydown', async e => {
 });
 function renderNeeds(list) {
   S.needsN = list.length;
-  $('#needs-sub').textContent = list.length ? `${list.length} application${list.length > 1 ? 's' : ''} stopped for something only you can do` : 'Nothing is waiting on you';
+  $('#needs-sub').textContent = list.length ? `${list.length} application${list.length > 1 ? 's' : ''} stopped for something only you can do` : 'No application is stopped';
   $('#needs').innerHTML = list.slice(0, 6).map(j => `<li class="nrow">
       ${jobTitle(j)}<div class="job-m">${jobMeta(j)}</div>
       ${j.status_reason ? `<p class="reason">${ic('alert', 's')}${esc(j.status_reason)}</p>` : ''}
@@ -530,7 +530,7 @@ function renderQcall() {
   const qs = S.questions, el = $('#qcall');
   el.hidden = !qs.length;
   const blocking = qs.filter(q => q.source === 'needs_you' || q.blocking > 0).length;
-  el.innerHTML = `<span class="n">${qs.length}</span><span>${qs.length === 1 ? 'question' : 'questions'} for you${blocking ? `, ${blocking} holding up applications` : ''}<br><span class="quiet">Answer once; it is reused on every future form</span></span>${ic('chev')}`;
+  el.innerHTML = `<span class="n">${qs.length}</span><span>${qs.length === 1 ? 'question' : 'questions'} for you${blocking ? `, ${blocking} needed by a job you have ready` : ''}<br><span class="quiet">Answer once; it is reused on every future form</span></span>${ic('chev')}`;
 }
 function renderFunnel() {
   const f = S.stats.funnel;
@@ -539,7 +539,7 @@ function renderFunnel() {
   const max = Math.max(1, ...rows.map(r => r[1] || 0));
   $('#funnel').innerHTML = rows.map(([l, v], i) => {
     const prev = i ? rows[i - 1][1] : null, conv = prev ? Math.round(100 * (v || 0) / prev) : null;
-    return `${i ? `<div class="fstep" aria-hidden="true" style="padding:0"><span></span><span class="fconv">${conv}% of the step above</span><span></span></div>` : ''}
+    return `${i ? `<div class="fstep" aria-hidden="true" style="padding:0"><span></span><span class="fconv">${conv == null ? '' : `${conv}% of the step above`}</span><span></span></div>` : ''}
       <div class="fstep" role="group" aria-label="${esc(l)}: ${v || 0}"><span class="l">${esc(l)}</span><span class="track"><i style="width:${100 * (v || 0) / max}%;animation-delay:${i * 50}ms"></i></span><span class="v">${v || 0}</span></div>`;
   }).join('');
 }
@@ -773,7 +773,7 @@ async function loadJobs() {
       const ql = S.jobQ.toLowerCase(), list = d.jobs.filter(j => !ql || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(ql));
       remember(list);
       const own = remember((d.no_link || []).filter(j => !ql || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(ql)));
-      p.innerHTML = `<section class="sheet"><header class="sheet-h"><div><h2>Ready to apply</h2><p class="sub">${list.length} tailored and coverage-checked, best fit first. ${d.cap_left} left in today's cap.</p></div></header>
+      p.innerHTML = `<section class="sheet"><header class="sheet-h"><div><h2>Ready to apply</h2><p class="sub">${list.length} tailored and coverage-checked, best fit first, newer posts ahead. ${d.cap_left} left in today's cap.</p></div></header>
         <ol class="qlist" aria-label="Ready jobs. J and K move between rows; A approves, S skips.">${list.slice(0, S.jobMax).map(queueRow).join('') || `<li class="empty">${ic('search')}<b>No ready jobs${S.jobQ ? ' match' : ''}</b><p>${S.jobQ ? 'Try another search.' : 'The daily run fills this list.'}</p></li>`}</ol>${list.length > S.jobMax ? moreRow(S.jobMax, list.length, 'jobs') : ''}</section>
         ${own.length ? `<section class="sheet"><header class="sheet-h"><div><h2>Apply to these yourself</h2><p class="sub">No web link was saved with ${own.length === 1 ? 'this job' : 'these jobs'}, so the apply session cannot open ${own.length === 1 ? 'it' : 'them'}. Send the resume yourself, then mark it.</p></div></header><ol class="qlist" aria-label="Jobs without a link">${own.map(queueRow).join('')}</ol></section>` : ''}`;
     } else {

@@ -301,7 +301,7 @@ New columns on job rows (`GET /api/job/<id>` returns them; JSON columns are stri
 
 `GET /api/queue` rows (order shared with `jh.py queue` via `rules.queue_order`): approved first, then
 `rank = fit − 3 × (family priority − 1) − 0.25 × min(hours since posting, 96) − 5 if risk is medium`. Each row adds
-`posted_hours` (from `posted_at`, else `found_at`), `apply_by` (posting time + 48 h, ISO), `age_basis`
+`posted_hours` (from `posted_at`, else `found_at`), `apply_by` (posting time + 48 h, or 24 h after it was found if that is later; ISO), `age_basis`
 (`posted_at` | `found_at`), `rank`, `risk`, `eligibility`. Suggested UI: "posted 5 h ago · apply by Thu 20:00", red when past.
 
 `GET /api/job/<id>/quality[?live=1]` →

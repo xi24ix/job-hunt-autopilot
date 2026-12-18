@@ -101,7 +101,7 @@ function renderPlatforms() {
       return `<li><span class="pn">${esc(PLATG(h.platform))}</span>${healthBadge(h)}<span class="pc num">${esc(left)}</span>
         ${h.status === 'needs_login' ? `<button class="btn sm" type="button" data-resume-p="${esc(h.platform)}">${ic('usercheck', 's')}I've signed in, resume</button>`
           : ['cooling_down', 'paused'].includes(h.status) ? `<button class="btn sm ghost" type="button" data-resume-all="${esc(h.platform)}">${ic('play', 's')}Resume early</button>` : ''}
-        ${h.reason || h.notes?.length ? `<span class="quiet pnote">${esc(hReason([h.reason, ...(h.notes || [])].filter(Boolean).join('. ')))}</span>` : ''}</li>`;
+        ${h.reason || h.notes?.length ? `<span class="quiet pnote">${esc(hReason([h.reason, ...(h.notes || []).filter(n => !(h.reason || '').includes(n))].filter(Boolean).join('. ')))}</span>` : ''}</li>`;
     }).join('') || '<li class="quiet">No platforms yet.</li>';
   });
 }

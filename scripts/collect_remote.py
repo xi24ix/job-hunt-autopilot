@@ -163,6 +163,18 @@ WWR_CATEGORIES = {'Product': 'remote-product-jobs', 'Design': 'remote-design-job
                   'All Other Remote': 'all-other-remote-jobs'}
 
 
+def stated_place(text):
+    """Where a post really hires, from its first lines: "Headquarters: Remote - US", "Headquarters: New York; Remote, US" or
+    "Location: Remote, USA". '' when they give no place for remote work (a plain headquarters city says nothing about it)."""
+    for m in re.finditer(r'^\s*(?:headquarters|location)\s*:\s*(.{2,200})$', strip_html(text or '')[:600], re.I | re.M):
+        parts = [x for x in re.split(r'[;|]', m.group(1)) if re.search(r'\bremote\b', x, re.I)]
+        place = ', '.join(p for p in (re.sub(r'\s+', ' ', re.sub(r'^.*?\bor\s+remote\s+(?:with)?in\b|\bremote\b|/hybrid|[()]', ' ', x, flags=re.I)).strip(' -–—,:')
+                                      for x in parts) if len(re.findall(r'[^\W\d_]', p)) > 1)
+        if place:
+            return place
+    return ''
+
+
 def wwr(terms, days, home=None):
     """The main feed has the newest 10 jobs of every category. A category's own feed is read only when all of its 10 are
     inside the time window (there may be more)."""
@@ -181,7 +193,8 @@ def wwr(terms, days, home=None):
             seen.add(link)
             # <region> is often "Anywhere in the World" while <country> lists the only countries accepted
             countries = [re.sub(r'^\W+|\s*\(.*?\)', '', x).strip() for x in re.split(r',\s*(?:and\s+)?|\sand\s(?=[^\w\s])', it.findtext('country') or '')]
-            loc = _place(countries, home) if any(countries) else f"Remote: {it.findtext('region') or ''}"
+            loc = _place(countries, home) if any(countries) else \
+                f"Remote: {stated_place(it.findtext('description')) or it.findtext('region') or ''}"
             yield _job('wwr', link.rstrip('/').split('/')[-1], link, title or t, company if title else '', loc, ts, it.findtext('description'))
     yield from read(WWR + 'remote-jobs.rss')
     for cat, (n, fresh) in list(per.items()):

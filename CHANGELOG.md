@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.0 (2026-12-18)
+**Finding jobs**
+- The first search of a site looks back 7 days, or 30 when it finds fewer than 10 suitable jobs. Later runs cover everything since the last finished search, so a missed day or a site that had to stop is caught up (up to 30 days).
+- The daily run searches the job sites at the same time, with one helper and one tab per site. Each site keeps its own pace and page limits, and a CAPTCHA or limit message stops only that site.
+- LinkedIn changed its search page. The remote search in the Gulf, UK, Germany and Netherlands packs and the Kuwait search use addresses that work again. The remote search in the other packs is marked unverified and is checked on the first run. An existing `profile.yaml` keeps its old addresses: copy the new ones from the template or your country pack.
+- A missing degree no longer removes a strong match. The job is listed with the degree shown as a gap, and forms are still answered truthfully. Set "missing degree" to filter in Settings for the old behaviour.
+- We Work Remotely posts marked "Anywhere in the World" are checked for the real limit in their first lines, such as "Remote - US".
+- "First search looks back" and "missing degree" are new settings.
+
+**Resumes**
+- The truth check no longer mistakes "Native Arabic, expert English" for a claim of native English.
+
+**Dashboard**
+- A job found late gets a day to apply before it is marked as passed, instead of being marked at once.
+- Updates show at once: the browser no longer keeps old copies of the page files.
+- The funnel no longer shows "null%", repeated account notes are gone, and the "Needs you" wording no longer contradicts itself.
+
+**Setup**
+- The Indeed login check opens the country home page. The account page could trigger an emailed security code.
+
 ## 0.3.1 (2026-12-18)
 - PDFs: finds Chrome or Edge wherever it is installed, for example on an external drive, not only in the standard folder.
 

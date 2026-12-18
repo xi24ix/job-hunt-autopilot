@@ -8,10 +8,10 @@
 A Claude Code plugin that finds fresh jobs, writes a truthful resume for each good match, applies from your own
 Chrome after you approve, and gets you ready for the interview.
 
-[![Version](https://img.shields.io/badge/version-0.3.1-1f3a5f)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.4.0-1f3a5f)](CHANGELOG.md)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-d97757)](https://docs.claude.com/en/docs/claude-code/plugins)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2e7d5b)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-178%20passing-2e7d5b)](tests)
+[![Tests](https://img.shields.io/badge/tests-334%20passing-2e7d5b)](tests)
 [![Local first](https://img.shields.io/badge/data-stays%20on%20your%20machine-555)](#-your-data-stays-yours)
 
 [Install](#-install) · [Features](#-features) · [How it works](#%EF%B8%8F-how-it-works) · [Interview prep](#-prepare-for-interview) · [Resume Studio](#-resume-studio) · [Safety](#%EF%B8%8F-safety-and-honesty) · [Roadmap](docs/ROADMAP.md)
@@ -29,7 +29,8 @@ points the other way: interview rates fall from about **8% at 11–20 applicatio
 applications convert almost **twice as well**, and early applicants get read first
 ([Huntr](https://huntr.co/research/job-search-trends-q3-2026)). So Job Hunt Autopilot does fewer, better applications:
 
-- **Fresh:** only jobs posted in the last 24 hours, newest and best-fitting first.
+- **Fresh:** each run covers the jobs posted since the last one, best-fitting first. The first search looks back 7 days, or 30
+  when a site has few jobs for you.
 - **Truthful:** every resume line comes from your own facts file. Nothing is invented.
 - **Yours:** runs in your Claude Code, your own Chrome and your own Claude subscription. No third-party server holds
   your accounts or data.
@@ -42,7 +43,8 @@ applications convert almost **twice as well**, and early applicants get read fir
 <td width="50%" valign="top">
 
 ### 🔎 Find and screen
-- Last-24-hour search on LinkedIn, Indeed, Bayt, GulfTalent, Naukri Gulf and remote boards, plus **9 country packs**
+- Searches LinkedIn, Indeed, Bayt, GulfTalent, Naukri Gulf and remote boards at the same time, plus **9 country packs**
+- **No gaps:** a missed day, or a site that had to stop, is caught up in the next run (up to 30 days)
 - **Scam & ghost-job check:** fees, WhatsApp-only recruiters, ID requests, stale reposts
 - **Eligibility pre-check:** work authorization, licenses, degrees, nationals-only, years
 - **Same job on several boards** merged; the employer's own site preferred
@@ -135,7 +137,7 @@ Then run **`/job-hunt:setup`**. It is a checklist in chat that picks up where yo
 
 ```mermaid
 flowchart LR
-  A[Job boards<br/>last 24 hours] --> B[Screen<br/>scams · eligibility · duplicates · salary]
+  A[Job boards<br/>new since last run] --> B[Screen<br/>scams · eligibility · duplicates · salary]
   B --> C[Score fit<br/>against your facts]
   C --> D[Tailor resume<br/>truth check · coverage check]
   D --> E{You approve}
@@ -211,9 +213,10 @@ Previews use a fictional sample candidate.
 
 ## 🛡️ Safety and honesty
 
-- **Your Chrome, human pace.** One tab, daily and per-platform caps, a two-week trust ramp, and a full stop for the
-  day at the first CAPTCHA, verification or limit message. No stealth or anti-detect browsers, proxies, CAPTCHA
-  solvers or parallel sessions.
+- **Your Chrome, human pace.** Searching uses one tab per job site, each with its own pauses and page limits. Applying is one
+  tab, one application at a time, with daily and per-platform caps and a two-week trust ramp. A site is left alone for the
+  day at the first CAPTCHA, verification or limit message. No stealth or anti-detect browsers, proxies, CAPTCHA solvers or
+  several sessions on one site.
 - **Platform rules.** LinkedIn and Indeed prohibit unauthorized automation and can restrict accounts. Approval gating
   and your own browser lower the risk but don't remove it. The caps are this tool's own conservative defaults, not
   platform numbers. Use it at your own risk.
@@ -244,7 +247,7 @@ recoverable trash folder.
 
 Ready-made profiles in [`examples/`](examples): Kuwait & Gulf, UAE, Saudi Arabia, UK, Germany, Netherlands, India,
 Australia, Singapore and US-remote, each with local boards, salary floors in local currency and application norms
-([regions guide](skills/job-hunt/references/regions.md)). Some boards' "last 24 hours" link formats are marked
+([regions guide](skills/job-hunt/references/regions.md)). Some boards' date filters are marked
 unverified and are checked on the first run.
 
 ## ❓ FAQ
