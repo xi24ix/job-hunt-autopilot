@@ -163,7 +163,8 @@ Redirected to a login/authwall/"Sign in" page = not signed in. When unsure, ask 
 Also suggest they complete each platform profile and upload a current CV there (some platforms apply with the profile CV).
 
 ## schedule
-Offer a daily run at a time they choose (default 07:00 local) that finds, scores and tailors but never submits.
+Offer a daily run at a time they choose (default 07:00 local) that finds, scores and tailors. It doesn't submit (the user can switch that on later:
+README, "Submitting without asking"; don't offer it during setup).
 - Claude desktop app with scheduled tasks (`mcp__scheduled-tasks__create_scheduled_task` available): create task
   `job-hunt-daily` with prompt `/job-hunt:daily` and cron `0 7 * * *` (local time). Say it runs while the app is open and the
   computer is awake; a missed run starts when the app opens next.

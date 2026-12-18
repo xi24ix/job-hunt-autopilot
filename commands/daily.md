@@ -1,5 +1,5 @@
 ---
-description: Daily job run - find jobs posted since the last run, filter, score, tailor resumes, ATS-check and queue them. Never submits.
+description: Daily job run - find jobs posted since the last run, filter, score, tailor resumes, ATS-check and queue them. Submits only if you switched that on in profile.yaml.
 argument-hint: "[platforms, e.g. linkedin bayt | remote-only]"
 ---
 Run the job-hunt **daily** mode. Read `${CLAUDE_PLUGIN_ROOT}/skills/job-hunt/SKILL.md` and follow its hard rules.
@@ -25,7 +25,13 @@ JH = `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/jh.py"` (on Windows use `python` if
    Then `JH learn --due`. Only when `due` is true (≥ 14 days since the last suggestions and ≥ 15 applications):
    `JH learn`, keep its `suggestions` (3–5 lines) for the report, then `JH learn --mark-shown`. Never change a setting
    from them: the user decides (Settings page).
+   **Submitting (only when profile.yaml has `applying.daily_run_submits: true`, the user's standing yes):** before step 6, while the
+   run is open, take `JH queue` in its order, jobs at or above `shortlist_fit` only, and apply to them one at a time per
+   `references/applying.md`: `JH gate <id> --approved`, fill, check every field, submit, receipt, `JH applied`. Nobody is there to
+   answer: a question with no known answer, a sign-in, a take-home task or an email application → `needs_you` with the reason, next
+   job. Stop a platform at its limit or any stop signal. Submit nothing after `run-end`.
 6. `JH run-end <run_id> '<stats json>' '<one-line note>'`, including platforms that were blocked, logged out or not read to the end.
 7. Report: new jobs found, days searched per platform, filtered (top reasons), shortlisted, tailored and ready (title, company, fit, ATS after), needs-you items, blocked platforms, and follow-ups due ("/job-hunt:followups drafts them"). If the learning step ran, add "Targeting suggestions (every two weeks)" with its lines. If nothing new was found, say so plainly with the likely cause (strict filters, narrow queries, sites logged out). End with: "Run /job-hunt:apply to review and submit."
 
-Do not submit any application in this mode.
+Do not submit any application in this mode, unless profile.yaml has `applying.daily_run_submits: true` (see before step 6). Then list what was
+sent, with each confirmation, at the top of the report instead of the `/job-hunt:apply` line.

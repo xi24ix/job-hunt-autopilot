@@ -9,6 +9,10 @@
 - We Work Remotely posts marked "Anywhere in the World" are checked for the real limit in their first lines, such as "Remote - US".
 - "First search looks back" and "missing degree" are new settings.
 
+**Applying**
+- New and off by default: submitting without asking. `applying.ask_before_submit: false` sends every good fit when you say "apply", and `applying.daily_run_submits: true` lets the daily run submit too. Limits, the truth check and the stop at any CAPTCHA still apply, unanswered questions go to "Needs you", and headless runs still never submit.
+- The applying guide explains how to attach the tailored resume in LinkedIn Easy Apply.
+
 **Resumes**
 - The truth check no longer mistakes "Native Arabic, expert English" for a claim of native English.
 

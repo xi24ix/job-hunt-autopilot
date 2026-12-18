@@ -393,9 +393,16 @@ def overview(c, prof=None, now=None):
 DAILY_OPEN_HOURS = 6    # a daily run that never reached run-end stops counting after this
 
 
+def daily_may_submit(p=None):
+    """The user's standing yes for the daily run (profile.yaml applying.daily_run_submits: true). Off unless it is exactly true."""
+    a = (p or rules.profile()).get('applying')
+    return isinstance(a, dict) and a.get('daily_run_submits') is True
+
+
 def unattended(c=None):
     """Why this session may not submit anything (nobody is here to approve), or None.
-    Set JOB_HUNT_UNATTENDED=1 in scheduled jobs; `claude -p` runs and an open daily run are recognised by themselves."""
+    Set JOB_HUNT_UNATTENDED=1 in scheduled jobs; `claude -p` runs and an open daily run are recognised by themselves.
+    Only an open daily run can be allowed to submit (daily_may_submit); the first two always refuse."""
     if os.environ.get('JOB_HUNT_UNATTENDED', '').strip().lower() not in ('', '0', 'false', 'no'):
         return 'this is an unattended run (JOB_HUNT_UNATTENDED): it prepares the queue and never submits'
     if os.environ.get('CLAUDE_CODE_ENTRYPOINT') == 'sdk-cli':
@@ -403,7 +410,8 @@ def unattended(c=None):
     if c is not None:
         r = c.execute("SELECT id, kind, started FROM runs WHERE finished IS NULL AND kind<>'apply' ORDER BY id DESC LIMIT 1").fetchone()
         try:
-            if r and _now() - _ts(r['started']) < dt.timedelta(hours=DAILY_OPEN_HOURS):
+            if r and _now() - _ts(r['started']) < dt.timedelta(hours=DAILY_OPEN_HOURS) and not (
+                    r['kind'] == 'daily' and daily_may_submit()):
                 return (f"the {r['kind']} run {r['id']} is still open and never submits; if it is over, close it: "
                         f"run-end {r['id']} '{{}}'")
         except ValueError:

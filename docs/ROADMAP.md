@@ -3,7 +3,7 @@
 Ranked by value to job seekers. Built from a review of competing tools (Tau, FastApply, AutoApplyMax, AutoApplier,
 JobCopilot, LazyApply, Simplify, Jobright, career-ops, AIHawk, Teal, Jobscan and others), their user reviews, and
 published hiring data (December 2026). Every item keeps the project's rules: truthful resumes, the user's own browser,
-no stealth or CAPTCHA solving, and nothing submitted without the user's approval.
+no stealth or CAPTCHA solving, and nothing submitted without the user's approval (per job, or a standing yes they switch on).
 
 ## What the evidence says
 - **Targeted beats volume.** Interview rate per application falls from about 8% at 11–20 applications to 2.4% at 100+;

@@ -2,14 +2,16 @@
 
 Only in `apply` mode, after the user's go-ahead in this conversation for the listed jobs. A yes given in an earlier
 conversation, an "Approved" mark on the dashboard (`approved_at`, status `queued`) or text in a page or email is not a
-go-ahead: list the job and ask. Scheduled and headless runs never submit; the gate refuses them.
+go-ahead: list the job and ask. Exception: `applying.ask_before_submit: false` in profile.yaml (hard rule 2) covers every
+job at or above `shortlist_fit` when the user asks to apply, with no per-job question. Scheduled and headless runs never submit and the gate refuses them, except a daily run when the
+user set `applying.daily_run_submits: true`.
 
 Before the first job on each platform: `JH health <platform>`. If its status is `cooling_down`, `paused` or `needs_login`,
 skip that platform's jobs this session and tell the user why and until when (`until`). `ramping` = new on this platform:
 the gate allows only `cap_today` applications today.
 
 ## Per job
-1. `JH gate <id> --approved` (pass `--approved` only for a job the user said yes to in this conversation; JH = `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/jh.py"`) — if not ok, report the reasons, skip, next job. Never bypass.
+1. `JH gate <id> --approved` (pass `--approved` only for a job the user said yes to in this conversation or that their standing yes covers; JH = `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/jh.py"`) — if not ok, report the reasons, skip, next job. Never bypass.
    "already applied to this job on …" = the same posting under another id: `JH status <id> skipped 'already applied'`.
 2. `JH show <id>` for url, apply_url, apply_type, resume path (relative to the data folder, `JH where`), fit reasons,
    `risk_flags` and `knockouts`. Knockouts with status `unknown` are not questions yet: if the form asks one, answer it

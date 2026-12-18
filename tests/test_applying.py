@@ -301,6 +301,25 @@ class Approval(Base):
         run('run-end', str(rid), '{}')
         self.assertTrue(run('gate', jid, '--approved')['ok'])
 
+    def test_daily_run_submits_only_with_the_users_standing_yes(self):
+        prof = TMP / 'profile.yaml'
+        base = prof.read_text(encoding='utf-8')
+        jid = self.job()
+        run('run-start', 'daily')
+        for v in ('false', '"yes"', '1'):                                   # only a plain true counts
+            prof.write_text(base + f'\napplying:\n  daily_run_submits: {v}\n', encoding='utf-8')
+            self.assertFalse(run('gate', jid, '--approved')['ok'], v)
+        prof.write_text(base + '\napplying:\n  daily_run_submits: true\n', encoding='utf-8')
+        for env in ({'JOB_HUNT_UNATTENDED': '1'}, {'CLAUDE_CODE_ENTRYPOINT': 'sdk-cli'}):   # resume workers stay blocked
+            with mock.patch.dict(os.environ, env):
+                self.assertFalse(run('gate', jid, '--approved')['ok'], env)
+        self.assertFalse(run('gate', jid)['ok'])
+        low = self.job()
+        with db.connect() as c:
+            db.set_fields(c, low, fit_score=10)
+        self.assertFalse(run('gate', low, '--approved')['ok'])              # every other check still applies
+        self.assertTrue(run('gate', jid, '--approved')['ok'])
+
     def test_every_failing_check_refuses(self):
         for change in ({'fit_score': 10}, {'ats_after': 5}, {'resume_path': None}, {'status': 'needs_you'}):
             jid = self.job()

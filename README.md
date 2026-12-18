@@ -11,7 +11,7 @@ Chrome after you approve, and gets you ready for the interview.
 [![Version](https://img.shields.io/badge/version-0.4.0-1f3a5f)](CHANGELOG.md)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-d97757)](https://docs.claude.com/en/docs/claude-code/plugins)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2e7d5b)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-334%20passing-2e7d5b)](tests)
+[![Tests](https://img.shields.io/badge/tests-335%20passing-2e7d5b)](tests)
 [![Local first](https://img.shields.io/badge/data-stays%20on%20your%20machine-555)](#-your-data-stays-yours)
 
 [Install](#-install) · [Features](#-features) · [How it works](#%EF%B8%8F-how-it-works) · [Interview prep](#-prepare-for-interview) · [Resume Studio](#-resume-studio) · [Safety](#%EF%B8%8F-safety-and-honesty) · [Roadmap](docs/ROADMAP.md)
@@ -34,7 +34,7 @@ applications convert almost **twice as well**, and early applicants get read fir
 - **Truthful:** every resume line comes from your own facts file. Nothing is invented.
 - **Yours:** runs in your Claude Code, your own Chrome and your own Claude subscription. No third-party server holds
   your accounts or data.
-- **Approved:** nothing is submitted until you approve that job.
+- **You decide:** nothing is submitted until you approve that job, unless you switch on [automatic submitting](#-submitting-without-asking).
 
 ## ✨ Features
 
@@ -67,6 +67,7 @@ applications convert almost **twice as well**, and early applicants get read fir
 
 ### ✅ Apply safely
 - A queue you approve, then **"Start apply session"** applies one by one in your Chrome
+- **Optional:** let it [submit good fits without asking](#-submitting-without-asking), within your limits
 - **Receipts:** job snapshot, every field sent, resume used, confirmation
 - **Platform health:** automatic cool-down after any CAPTCHA, warning or limit
 - **Trust ramp:** low daily caps for the first two weeks on each platform
@@ -126,7 +127,7 @@ Then run **`/job-hunt:setup`**. It is a checklist in chat that picks up where yo
 
 | Command | What it does |
 |---|---|
-| `/job-hunt:daily` | Find → screen → score → tailor → coverage check → queue. **Never submits.** |
+| `/job-hunt:daily` | Find → screen → score → tailor → coverage check → queue. **Doesn't submit** unless you [switch that on](#-submitting-without-asking) |
 | `/job-hunt:dashboard` | Open the live local dashboard |
 | `/job-hunt:apply` | Review the approved queue, say go, and it applies one by one in your Chrome |
 | `/job-hunt:status` | "I got an interview at Acme" moves it in the pipeline |
@@ -140,7 +141,7 @@ flowchart LR
   A[Job boards<br/>new since last run] --> B[Screen<br/>scams · eligibility · duplicates · salary]
   B --> C[Score fit<br/>against your facts]
   C --> D[Tailor resume<br/>truth check · coverage check]
-  D --> E{You approve}
+  D --> E{You approve<br/>or your standing yes}
   E -->|go| F[Apply in your Chrome<br/>receipts · caps · health]
   E -->|skip| X[Skipped]
   F --> G[Pipeline<br/>screening → interview → offer]
@@ -148,9 +149,32 @@ flowchart LR
   F --> I[Follow-up drafts]
 ```
 
-Everything runs on your computer. The scheduled daily run only prepares the queue; submitting happens in a chat where
-you said go. Questions a form asks that your answer bank can't answer come back to you as **Needs you**, and your answer
+Everything runs on your computer. By default the scheduled daily run only prepares the queue, and submitting happens in a
+chat where you said go. Questions a form asks that your answer bank can't answer come back to you as **Needs you**, and your answer
 is saved for every future form.
+
+### 🚦 Submitting without asking
+
+Off by default. To turn it on, add this to `profile.yaml` in your data folder:
+
+```yaml
+applying:
+  ask_before_submit: false     # when you say "apply", send every good fit without asking about each one
+  daily_run_submits: true      # the daily run also submits good fits, with nobody there
+```
+
+| | Default | `ask_before_submit: false` | `daily_run_submits: true` |
+|---|---|---|---|
+| You say "apply" | Asks which jobs to send | Sends every good fit | No change |
+| Daily run | Only prepares the queue | No change | Sends the good fits too |
+
+- **What counts as a good fit:** a score at or above `thresholds.shortlist_fit`, with every other check passed.
+- **What still applies:** the truth check, the daily, per-site and per-company limits, and the stop at any CAPTCHA, login page or warning.
+- **What it sets aside for you:** a question your saved answers don't cover, and jobs that need an account, an email or a
+  take-home task. They go to **Needs you** and are not sent.
+- **Where it works:** a daily run in the Claude desktop app. Headless runs (`claude -p`, cron) never submit.
+- **The risk is yours:** job sites can restrict accounts for automated activity, and nobody reads the form before it is sent. Check
+  your saved answers first, and keep the limits low.
 
 ## 🖥️ The dashboard
 
@@ -218,7 +242,7 @@ Previews use a fictional sample candidate.
   day at the first CAPTCHA, verification or limit message. No stealth or anti-detect browsers, proxies, CAPTCHA solvers or
   several sessions on one site.
 - **Platform rules.** LinkedIn and Indeed prohibit unauthorized automation and can restrict accounts. Approval gating
-  and your own browser lower the risk but don't remove it. The caps are this tool's own conservative defaults, not
+  and your own browser lower the risk but don't remove it, and submitting without asking raises it. The caps are this tool's own conservative defaults, not
   platform numbers. Use it at your own risk.
 - **Never:** types your passwords or one-time codes, creates employer accounts, sends emails or messages, or pays.
 - **Truthful by construction.** Resume and form claims come only from your facts and saved answers. "Requirement
@@ -255,8 +279,9 @@ unverified and are checked on the first run.
 <details>
 <summary><b>Does it submit applications on its own?</b></summary>
 
-No. The daily run (including scheduled runs) only prepares the queue. Applications are submitted only in a chat
-where you approved the jobs and said go.
+Not unless you tell it to. By default the daily run only prepares the queue, and applications are submitted only in a chat
+where you approved the jobs and said go. You can switch on [submitting without asking](#-submitting-without-asking) for good
+fits; your limits, the truth check and the CAPTCHA stops still apply.
 </details>
 
 <details>

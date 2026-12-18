@@ -48,6 +48,10 @@ thresholds:
   first_search_widen_to: 30      # ... or this far when it finds fewer than first_search_min_jobs suitable jobs
   first_search_min_jobs: 10
 
+# applying:                      # off by default: you are asked before anything is submitted
+#   ask_before_submit: false     # when you say "apply", send every good fit without asking about each one
+#   daily_run_submits: true      # the daily run also submits good fits with nobody there (daily limits and CAPTCHA stops still apply)
+
 followups:                       # reminders + drafts after applying; the plugin never sends anything
   after_days: 7                  # first follow-up this many days after applying, if no response
   second_after_days: 14          # second follow-up (days after applying)
