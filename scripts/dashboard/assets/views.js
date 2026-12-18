@@ -74,7 +74,7 @@ function healthText(h) {
   const until = h.until ? fmtWhen(h.until) : '';
   const midnight = h.until && /T00:00/.test(h.until);
   switch (h.status) {
-    case 'ramping': return ['act', 'trend', `New account, day ${h.ramp_day}: ${h.cap_today} a day`];
+    case 'ramping': return ['act', 'trend', h.ramp_day ? `New account, day ${h.ramp_day}: ${h.cap_today} a day` : `New account: starts at ${h.cap_today} a day`];
     case 'cooling_down': return ['attn', 'pause', midnight ? 'Resting until midnight' : `Resting until ${until}`];
     case 'paused': return ['bad', 'pause', `Paused until ${until || 'you resume it'}`];
     case 'needs_login': return ['bad', 'usercheck', 'Needs you to sign in'];
