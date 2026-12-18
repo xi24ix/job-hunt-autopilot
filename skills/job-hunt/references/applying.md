@@ -98,6 +98,11 @@ different answer for each country or company; `null` = not answered yet, even if
 - Button: "Easy Apply" in the job top card (not "Apply" with external icon → that is external).
 - Modal steps: Contact info → Resume → (Additional questions)… → Review → "Submit application".
 - Resume step: upload the tailored PDF ("Upload resume"); make sure the uploaded file is the selected one.
+  The page has no file field until that button is pressed, and then a system file window opens that Claude cannot use. So first
+  run this with `javascript_tool`, then press "Upload resume", `find` "Resume file input" and give it the PDF with `file_upload`:
+  `window.__c=HTMLInputElement.prototype.click;HTMLInputElement.prototype.click=function(){if(this.type!=='file')return window.__c.call(this);this.setAttribute('aria-label','Resume file input');if(!this.isConnected)document.body.appendChild(this)}`
+  Afterwards restore it: `HTMLInputElement.prototype.click=window.__c`. Check "Resume uploaded successfully" and the selected file.
+- The email list holds only the account's own addresses. Use the one from answers.yaml when it is there, else keep the preselected one and tell the user.
 - Uncheck "Follow <company>" on the review step.
 - Confirmation: "Your application was sent to <company>" (or "Application sent"). That text is the evidence.
 - "You've reached today's Easy Apply limit" / security check → stop all LinkedIn applying today, mark the job `needs_you`,
